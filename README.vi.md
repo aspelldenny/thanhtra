@@ -72,6 +72,7 @@ Bộ quy tắc chung áp dụng cho mọi ngôn ngữ lập trình. Các quy t�
 
 - **Bùi Tấn Việt** — CEO, [SePay](https://sepay.vn) & [123HOST](https://123host.vn)
 - **Phan Quốc Hiên** — CTO, [SePay](https://sepay.vn) & [123HOST](https://123host.vn)
+- **Nguyễn Hữu Anh** — người bảo trì bản fork này (CLI Python, luật 22–28, bộ luật cho app vibe, overlay Rust/Swift/Shell)
 
 ## Cách thức hoạt động
 

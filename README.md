@@ -72,6 +72,7 @@ Generic rules apply to every language. Specialized rule overlays exist for Go, P
 
 - **Bùi Tấn Việt** — CEO, [SePay](https://sepay.vn) & [123HOST](https://123host.vn)
 - **Phan Quốc Hiên** — CTO, [SePay](https://sepay.vn) & [123HOST](https://123host.vn)
+- **Nguyễn Hữu Anh** — maintainer of this fork (Python CLI, rules 22–28, vibe-app profile, Rust/Swift/Shell overlays)
 
 ## How it works
 
