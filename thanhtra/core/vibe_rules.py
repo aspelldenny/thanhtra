@@ -74,7 +74,13 @@ def _jwt_role(segment: str) -> str | None:
         payload = json.loads(base64.urlsafe_b64decode(segment + pad))
     except (ValueError, json.JSONDecodeError):
         return None
-    return payload.get("role") if isinstance(payload, dict) else None
+    if not isinstance(payload, dict):
+        return None
+    # `supabase start` ships the same well-known demo keys to everyone (iss "supabase-demo"):
+    # committing them leaks nothing.
+    if payload.get("iss") == "supabase-demo":
+        return "local-demo"
+    return payload.get("role")
 
 
 def _is_client_file(rel: str, text: str) -> bool:
@@ -94,6 +100,13 @@ def check_client_secret(root: Path, files: list[str], ctx: dict) -> list[dict]:
     # var -> (rel, line, snippet, client_reachable); one finding per variable,
     # preferring a client-reachable reference over a definition.
     seen_vars: dict[str, tuple[str, int, str, bool]] = {}
+    # Variables some env file sets to a boolean or a small number are feature flags everywhere.
+    flag_vars: set[str] = set()
+    for rel in files:
+        if Path(rel).name.startswith(".env"):
+            for fm in re.finditer(r"^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=\s*['\"]?(true|false|on|off|yes|no|\d{1,4})['\"]?\s*(?:#.*)?$",
+                                  read_text(root / rel), re.M | re.I):
+                flag_vars.add(fm.group(1))
     fix_var = ("Rename it without the public prefix and read it only in server code (route handler, Server Action, "
                "edge function). Rotate the key: assume it has already been copied from the deployed JS.")
     for rel in files:
@@ -112,6 +125,10 @@ def check_client_secret(root: Path, files: list[str], ctx: dict) -> list[dict]:
             var = m.group(1)
             if NON_SECRET_SUFFIX_RE.search(var) and not SECRET_BY_MEANING_RE.search(var):
                 continue
+            if re.search(r"PASSW|PWD", var) and not re.search(r"(PASSWORD|PASSWD|PASS|PWD)$", var):
+                continue  # NEXT_PUBLIC_PASSWORD_REQUIRE_NUMBERS, …_PASSWORD_MIN_LENGTH: policy flags
+            if var in flag_vars:
+                continue  # feature flag / number, not a credential
             ln = line_of(text, m.start())
             snippet = f"{var}=<value hidden>" if is_env else lines[ln - 1].strip()[:200]
             prev = seen_vars.get(var)
@@ -221,6 +238,8 @@ VIEW_INVOKER_RE = re.compile(
     rf"\balter\s+view\s+(?:if\s+exists\s+)?({QNAME})\s+set\s*\([^)]*security_invoker\s*=\s*(?:true|on)", re.I)
 
 
+PUBLIC_CONTENT_TABLE_RE = re.compile(
+    r"(post|comment|review|blog|article|announcement|product|price|plan|catalog|feed|public|listing|event|tag)", re.I)
 # Predicates that only ask "is someone logged in?", i.e. `true` for every authenticated user.
 LOGGED_IN_ONLY_RE = re.compile(
     r"\b(?:using|with\s+check)\s*\(\s*\(?\s*(?:\(\s*select\s+)?auth\s*\.\s*uid\s*\(\s*\)\s*\)?\s*is\s+not\s+null\s*\)?\s*\)"
@@ -360,6 +379,9 @@ def check_supabase_rls(root: Path, files: list[str], ctx: dict) -> list[dict]:
         if not (always_true or logged_in_only):
             continue
         owner_col = OWNER_COLUMN_RE.search(columns.get((schema, table), ""))
+        if owner_col and pol["cmd"] == "select" and (
+                PUBLIC_CONTENT_TABLE_RE.search(table) or owner_col.group(1).lower() in ("author_id", "created_by")):
+            owner_col = None  # posts, comments, reviews: written by one user, meant to be read by all
         if owner_col and (open_to_anon or "authenticated" in pol["roles"]):
             # A per-user table (it has an owner column) that every caller can see or change in full.
             verb = "read" if pol["cmd"] == "select" else pol["cmd"].upper()
@@ -447,6 +469,9 @@ AUTH_CALL_RE = re.compile(
     r"getUserFromRequest|verifySession|getAuth|clerkClient|protect|getKindeServerSession|"
     r"verifyIdToken|verifyApiKey|verifySignature|constructEvent|timingSafeEqual)\s*\("
     r"|\bauth\s*\.\s*(getUser|getSession)\s*\(|\bsupabase\.auth\.getUser\b"
+    # next-safe-action / zsa / tRPC style: an action client whose middleware checks the session
+    r"|\b\w*(?:auth|Auth|protected|Protected|authenticated|Authenticated|user|User|admin|Admin)\w*"
+    r"(?:Action|Procedure|ActionClient|Client)\s*\.\s*(?:schema|inputSchema|input|action|use|metadata)\s*\("
 )
 USE_SERVER_RE = re.compile(r"""^\s*["']use server["']""", re.M)
 OWNER_TOKENS_RE = re.compile(

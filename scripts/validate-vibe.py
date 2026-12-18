@@ -37,10 +37,10 @@ def check(cond: bool, msg: str) -> None:
         failures += 1
 
 
-def fake_jwt(role: str) -> str:
+def fake_jwt(role: str, iss: str = "supabase") -> str:
     def seg(obj: dict) -> str:
         return base64.urlsafe_b64encode(json.dumps(obj).encode()).decode().rstrip("=")
-    return f"{seg({'alg': 'HS256', 'typ': 'JWT'})}.{seg({'iss': 'supabase', 'role': role, 'ref': 'fixture'})}.{'x' * 43}"
+    return f"{seg({'alg': 'HS256', 'typ': 'JWT'})}.{seg({'iss': iss, 'role': role, 'ref': 'fixture'})}.{'x' * 43}"
 
 
 ZWJ = chr(0x200D)  # zero-width joiner, built at runtime (trust gate)
@@ -66,6 +66,24 @@ def runtime_cases() -> dict[str, dict[str, str]]:
         "provider-key/negative": {
             "package.json": json.dumps({"dependencies": {"next": "16.5.2"}}),
             ".env.local.example": "OPENROUTER_API_KEY=" + "sk-or-" + "v1-" + "x" * 64 + "\nSTRIPE_SECRET_KEY=" + "sk_" + "live_" + "your-key-here" + "\n",
+        },
+        # False positives seen on real starter templates, kept as negatives.
+        "starter-noise/negative": {
+            "package.json": json.dumps({"dependencies": {"next": "16.5.2", "@supabase/supabase-js": "2",
+                                                         "next-safe-action": "8"}}),
+            ".env.development": f"SUPABASE_SERVICE_ROLE_KEY={fake_jwt('service_role', iss='supabase-demo')}\n",
+            ".env": "NEXT_PUBLIC_AUTH_PASSWORD=true\nNEXT_PUBLIC_PASSWORD_REQUIRE_NUMBERS=true\n",
+            "src/config/auth.ts": "export const auth = { password: process.env.NEXT_PUBLIC_AUTH_PASSWORD === 'true',\n"
+                                  "  numbers: process.env.NEXT_PUBLIC_PASSWORD_REQUIRE_NUMBERS === 'true' };\n",
+            "src/data/items.ts": "'use server';\nimport { authActionClient } from '@/lib/safe-action';\n"
+                                 "import { createClient } from '@/lib/server';\n\n"
+                                 "export const deleteItem = authActionClient.schema(s).action(async ({ parsedInput }) => {\n"
+                                 "  const db = await createClient();\n"
+                                 "  await db.from('items').delete().eq('id', parsedInput.id);\n});\n",
+            "supabase/migrations/20261201000000_blog.sql":
+                "create table public.blog_comments (id uuid primary key, author_id uuid not null, body text);\n"
+                "alter table public.blog_comments enable row level security;\n"
+                "create policy \"Comments are public\" on public.blog_comments for select using (true);\n",
         },
         "demo-app/positive": demo,
         "demo-app/negative": fixed,

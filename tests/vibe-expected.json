@@ -223,6 +223,10 @@
     {
       "name": "provider-key/negative",
       "_planted": "placeholders only"
+    },
+    {
+      "name": "starter-noise/negative",
+      "_planted": "supabase-demo local key, PASSWORD feature flags, next-safe-action authActionClient, public blog comments with author_id"
     }
   ]
 }
