@@ -26,7 +26,7 @@ STRINGS = {
         "evidence": "Bằng chứng", "fix": "Cách sửa", "source": "Nguồn",
         "deps": "Thư viện có lỗi đã công bố",
         "deps_none": "Không có thư viện nào dính lỗi đã công bố (hoặc chưa kiểm được, xem Khoảng trống).",
-        "pkg": "Gói", "ver": "Phiên bản", "adv": "Mã lỗi",
+        "pkg": "Gói", "ver": "Phiên bản", "adv": "Mã lỗi", "fixv": "Bản đã vá", "npkg": "gói", "nadv": "mã lỗi",
         "appendix": "Phụ lục: chỗ đáng nghi (không tính là lỗi)",
         "appendix_note": "Các dòng khớp từ khoá. Phần lớn là bình thường; chỉ nên đọc khi có thời gian. Không đếm vào số lỗi.",
         "count": "Số chỗ", "top": "Ví dụ",
@@ -50,7 +50,7 @@ STRINGS = {
         "evidence": "Evidence", "fix": "Fix", "source": "Source",
         "deps": "Dependencies with published vulnerabilities",
         "deps_none": "No dependency with a published vulnerability (or not checked, see Gaps).",
-        "pkg": "Package", "ver": "Version", "adv": "Advisory",
+        "pkg": "Package", "ver": "Version", "adv": "Advisory", "fixv": "Fixed in", "npkg": "packages", "nadv": "advisories",
         "appendix": "Appendix: suspect spots (not counted as findings)",
         "appendix_note": "Keyword matches. Most are benign; read when you have time. Not counted as findings.",
         "count": "Spots", "top": "Examples",
@@ -126,19 +126,34 @@ def render_markdown(document: dict, lang: str = "vi", appendix_examples: int = 3
             w("")
 
     vulns = ev.get("dependency_vulnerabilities") or []
-    w(f"## {t['deps']} ({len(vulns)})")
+    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "MODERATE": 2, "LOW": 3}
+    by_pkg: dict[tuple, dict] = {}
+    for v in vulns:
+        key = (v.get("package"), v.get("version"))
+        row = by_pkg.setdefault(key, {"sev": None, "advs": [], "fix": set(), "source": v.get("source")})
+        sev = str(v.get("severity") or "UNKNOWN").upper()
+        if row["sev"] is None or order.get(sev, 9) < order.get(row["sev"], 9):
+            row["sev"] = sev
+        adv = v.get("advisory") or ", ".join(v.get("advisories") or [])
+        if adv:
+            row["advs"].append(str(adv))
+        row["fix"].update(v.get("fix_versions") or [])
+    rows = sorted(by_pkg.items(), key=lambda kv: (order.get(kv[1]["sev"], 9), str(kv[0][0])))
+    w(f"## {t['deps']} ({len(rows)} {t['npkg']}, {len(vulns)} {t['nadv']})")
     w("")
     if not vulns:
         w(t["deps_none"])
     else:
-        w(f"| {t['pkg']} | {t['ver']} | {t['sev']} | {t['adv']} | {t['source']} |")
-        w("|---|---|---|---|---|")
-        for v in vulns[:60]:
-            adv = v.get("advisory") or ", ".join(v.get("advisories") or [])
-            w(f"| `{_cell(v.get('package'))}` | {_cell(v.get('version'))} | {_cell(v.get('severity'))} | "
-              f"{_cell(adv)[:120]} | {_cell(v.get('source'))} |")
-        if len(vulns) > 60:
-            w(f"| … | +{len(vulns) - 60} | | | |")
+        w(f"| {t['pkg']} | {t['ver']} | {t['sev']} | {t['adv']} | {t['fixv']} | {t['source']} |")
+        w("|---|---|---|---|---|---|")
+        for (pkg, ver), row in rows[:60]:
+            advs = row["advs"]
+            shown = ", ".join(advs[:3]) + (f" (+{len(advs) - 3})" if len(advs) > 3 else "")
+            fix = ", ".join(sorted(row["fix"])[-2:]) or "—"
+            w(f"| `{_cell(pkg)}` | {_cell(ver)} | {_cell(row['sev'])} | {_cell(shown)[:140]} | {_cell(fix)} | "
+              f"{_cell(row['source'])} |")
+        if len(rows) > 60:
+            w(f"| … | +{len(rows) - 60} | | | | |")
     w("")
 
     hotspots = ev.get("hotspots_by_rule") or {}

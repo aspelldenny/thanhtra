@@ -52,6 +52,14 @@ SECRET_NAME = (
     r"RESEND|SENDGRID|TWILIO_AUTH|ADMIN_KEY|WEBHOOK_SECRET)[A-Z0-9_]*"
 )
 PUBLIC_SECRET_RE = re.compile(rf"\b({PUBLIC_PREFIX}{SECRET_NAME})\b")
+# A provider name alone (OPENAI, STRIPE…) plus an identifier-like suffix is config,
+# not a credential: NEXT_PUBLIC_OPENAI_ORGANIZATION_ID, VITE_GEMINI_MODEL.
+SECRET_BY_MEANING_RE = re.compile(
+    r"SECRET|SERVICE_ROLE|SERVICE_KEY|PRIVATE|PASSW|SK_LIVE|DATABASE_URL|DB_URL|DB_PASS|"
+    r"POSTGRES_URL|MONGODB_URI|ADMIN_KEY|_KEY$|_TOKEN$")
+NON_SECRET_SUFFIX_RE = re.compile(
+    r"_(ID|ORG|ORGANIZATION|ORGANIZATION_ID|PROJECT|MODEL|MODEL_NAME|BASE_URL|URL|ENDPOINT|HOST|REGION|"
+    r"VERSION|NAME|ENABLED|DEPLOYMENT|DEPLOYMENT_ID)$")
 JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.(eyJ[A-Za-z0-9_-]{10,})\.[A-Za-z0-9_-]{10,}\b")
 LLM_IMPORT_RE = re.compile(
     r"""(?:from\s+|require\s*\(\s*)["'](openai|@anthropic-ai/sdk|@google/generative-ai|groq-sdk)["']"""
@@ -102,6 +110,8 @@ def check_client_secret(root: Path, files: list[str], ctx: dict) -> list[dict]:
         client_file = (not is_env) and _is_client_file(rel, text)
         for m in PUBLIC_SECRET_RE.finditer(text):
             var = m.group(1)
+            if NON_SECRET_SUFFIX_RE.search(var) and not SECRET_BY_MEANING_RE.search(var):
+                continue
             ln = line_of(text, m.start())
             snippet = f"{var}=<value hidden>" if is_env else lines[ln - 1].strip()[:200]
             prev = seen_vars.get(var)
@@ -185,13 +195,14 @@ def _norm_table(qname: str) -> tuple[str, str]:
 
 
 def _sql_files(files: list[str]) -> list[str]:
-    out = []
-    for rel in files:
-        if not rel.endswith(".sql") or not is_app_path(rel):
-            continue
-        if "supabase/" in rel or "/migrations/" in f"/{rel}" or rel.startswith("migrations/"):
-            out.append(rel)
-    return sorted(out)
+    """Every app .sql file. The rule only runs on a Supabase stack, and vibe-coded
+    apps often keep the schema they pasted into the SQL editor in database/,
+    db/ or schema.sql rather than supabase/migrations/."""
+    def order(rel: str) -> tuple[int, str]:
+        # Migrations replay last so their later fixes win over a loose schema dump.
+        is_migration = "supabase/" in rel or "/migrations/" in f"/{rel}"
+        return (1 if is_migration else 0, rel)
+    return sorted((rel for rel in files if rel.endswith(".sql") and is_app_path(rel)), key=order)
 
 
 def _strip_sql_comments(text: str) -> str:
@@ -201,83 +212,158 @@ def _strip_sql_comments(text: str) -> str:
     return re.sub(r"--[^\n]*", blank, text)
 
 
+DROP_POLICY_RE = re.compile(
+    rf"\bdrop\s+policy\s+(?:if\s+exists\s+)?(\"[^\"]*\"|{IDENT})\s+on\s+({QNAME})", re.I)
+POLICY_NAME_RE = re.compile(rf"\bcreate\s+policy\s+(\"[^\"]*\"|{IDENT})", re.I)
+DROP_TABLE_RE = re.compile(rf"\bdrop\s+table\s+(?:if\s+exists\s+)?({QNAME})", re.I)
+DROP_VIEW_RE = re.compile(rf"\bdrop\s+(?:materialized\s+)?view\s+(?:if\s+exists\s+)?({QNAME})", re.I)
+VIEW_INVOKER_RE = re.compile(
+    rf"\balter\s+view\s+(?:if\s+exists\s+)?({QNAME})\s+set\s*\([^)]*security_invoker\s*=\s*(?:true|on)", re.I)
+
+
+def _policy_name(raw: str) -> str:
+    return raw.strip().strip('"').lower()
+
+
 @register("SUPABASE-RLS")
 def check_supabase_rls(root: Path, files: list[str], ctx: dict) -> list[dict]:
+    """Replay the migrations in order and judge the FINAL state.
+
+    A policy created in one migration and dropped in a later one is not a
+    finding; RLS disabled then re-enabled is not a finding. Open write policies
+    are grouped one finding per table so a wide-open schema stays readable.
+    """
     sql_files = _sql_files(files)
-    texts = {rel: _strip_sql_comments(read_text(root / rel)) for rel in sql_files}
+    events: list[tuple[int, int, str, re.Match, str, str]] = []
+    for idx, rel in enumerate(sql_files):
+        text = _strip_sql_comments(read_text(root / rel))
+        for kind, rx in (("create", CREATE_TABLE_RE), ("enable", ENABLE_RLS_RE), ("disable", DISABLE_RLS_RE),
+                         ("policy", POLICY_RE), ("drop_policy", DROP_POLICY_RE), ("drop_table", DROP_TABLE_RE),
+                         ("view", VIEW_RE), ("drop_view", DROP_VIEW_RE), ("view_invoker", VIEW_INVOKER_RE)):
+            for m in rx.finditer(text):
+                events.append((idx, m.start(), kind, m, rel, text))
+    events.sort(key=lambda e: (e[0], e[1]))
+
     created: dict[tuple[str, str], tuple[str, int]] = {}
-    enabled: set[tuple[str, str]] = set()
-    out: list[dict] = []
-    for rel, text in texts.items():
-        for m in CREATE_TABLE_RE.finditer(text):
+    rls: dict[tuple[str, str], tuple[bool, str, int, str]] = {}
+    policies: dict[tuple[str, str, str], dict] = {}
+    views: dict[tuple[str, str], dict] = {}
+    for _idx, _pos, kind, m, rel, text in events:
+        line = line_of(text, m.start())
+        if kind == "create":
+            created.setdefault(_norm_table(m.group(1)), (rel, line))
+        elif kind == "drop_table":
             key = _norm_table(m.group(1))
-            created.setdefault(key, (rel, line_of(text, m.start())))
-        for m in ENABLE_RLS_RE.finditer(text):
-            enabled.add(_norm_table(m.group(1)))
-        for m in DISABLE_RLS_RE.finditer(text):
+            created.pop(key, None)
+            rls.pop(key, None)
+            for pk in [k for k in policies if k[:2] == key]:
+                policies.pop(pk)
+        elif kind in ("enable", "disable"):
+            rls[_norm_table(m.group(1))] = (kind == "enable", rel, line, m.group(0).strip())
+        elif kind == "drop_policy":
+            schema, table = _norm_table(m.group(2))
+            policies.pop((schema, table, _policy_name(m.group(1))), None)
+        elif kind == "policy":
             schema, table = _norm_table(m.group(1))
-            if schema not in PRIVATE_SCHEMAS:
-                out.append(finding(
-                    "SUPABASE-RLS", "CRITICAL", rel, line_of(text, m.start()),
-                    f"Row Level Security switched OFF on `{schema}.{table}`: anyone with the public anon key can read and write every row",
-                    m.group(0).strip(),
-                    f"Remove this statement, run `alter table {schema}.{table} enable row level security;`, "
-                    "then add policies scoped to `auth.uid()`.",
-                ))
-        for m in POLICY_RE.finditer(text):
-            schema, table = _norm_table(m.group(1))
+            name_m = POLICY_NAME_RE.match(m.group(0))
+            name = _policy_name(name_m.group(1)) if name_m else f"@{rel}:{line}"
             body = m.group(2)
-            line = line_of(text, m.start())
-            snippet = re.sub(r"\s+", " ", m.group(0))[:220]
             cmd_m = re.search(r"\bfor\s+(all|select|insert|update|delete)\b", body, re.I)
-            cmd = (cmd_m.group(1) if cmd_m else "all").lower()
             to_m = re.search(r"\bto\s+([a-z_,\s]+?)(?=\busing\b|\bwith\b|$)", body, re.I | re.S)
-            roles = {r.strip().lower() for r in to_m.group(1).split(",")} if to_m else {"public"}
-            open_to_anon = bool(roles & {"public", "anon"})
-            if re.search(r"auth\s*\.\s*uid\s*\(\s*\)\s+is\s+null\s+or\b", body, re.I):
-                out.append(finding(
-                    "SUPABASE-RLS", "CRITICAL", rel, line,
-                    f"Policy on `{schema}.{table}` lets every logged-out request through (`auth.uid() is null or …`)",
-                    snippet,
-                    "Drop the `auth.uid() is null or` branch; add `to authenticated` and compare `auth.uid()` to the owner column.",
-                ))
-                continue
-            always_true = re.search(r"\b(using|with\s+check)\s*\(\s*true\s*\)", body, re.I)
-            if always_true and open_to_anon and cmd in {"all", "insert", "update", "delete"}:
-                out.append(finding(
-                    "SUPABASE-RLS", "CRITICAL", rel, line,
-                    f"Policy lets anyone (role {', '.join(sorted(roles))}) {cmd.upper()} any row of `{schema}.{table}` (`{always_true.group(0)}`)",
-                    snippet,
-                    "Restrict to `to authenticated` and replace `true` with an ownership check such as "
-                    "`(select auth.uid()) = user_id`.",
-                ))
-            elif always_true and open_to_anon and cmd == "select":
-                out.append(suspect(finding(
-                    "SUPABASE-RLS", "MEDIUM", rel, line,
-                    f"`{schema}.{table}` is readable by anyone (`using (true)`): fine for public content, a leak for anything else",
-                    snippet,
-                    "Confirm the table holds only public data; otherwise scope the policy to the owner.",
-                )))
-        for m in VIEW_RE.finditer(text):
-            schema, view = _norm_table(m.group(1))
-            if schema in PRIVATE_SCHEMAS or re.search(r"security_invoker\s*=\s*(true|on)", m.group(2), re.I):
-                continue
-            out.append(finding(
-                "SUPABASE-RLS", "HIGH", rel, line_of(text, m.start()),
-                f"View `{schema}.{view}` runs with its owner's rights, so it bypasses the RLS of the tables it reads",
-                re.sub(r"\s+", " ", m.group(0))[:200],
-                f"Recreate it `with (security_invoker = true)` (Postgres 15+), or move it to a non-exposed schema.",
-            ))
+            policies[(schema, table, name)] = {
+                "rel": rel, "line": line, "body": body,
+                "cmd": (cmd_m.group(1) if cmd_m else "all").lower(),
+                "roles": {r.strip().lower() for r in to_m.group(1).split(",")} if to_m else {"public"},
+                "snippet": re.sub(r"\s+", " ", m.group(0))[:220],
+            }
+        elif kind == "view":
+            key = _norm_table(m.group(1))
+            views[key] = {"rel": rel, "line": line, "safe": bool(
+                re.search(r"security_invoker\s*=\s*(true|on)", m.group(2), re.I)),
+                "snippet": re.sub(r"\s+", " ", m.group(0))[:200]}
+        elif kind == "drop_view":
+            views.pop(_norm_table(m.group(1)), None)
+        elif kind == "view_invoker":
+            key = _norm_table(m.group(1))
+            if key in views:
+                views[key]["safe"] = True
+
+    out: list[dict] = []
     for key, (rel, line) in sorted(created.items()):
         schema, table = key
-        if schema in PRIVATE_SCHEMAS or key in enabled:
+        if schema in PRIVATE_SCHEMAS:
+            continue
+        state = rls.get(key)
+        if state is None:
+            out.append(finding(
+                "SUPABASE-RLS", "CRITICAL", rel, line,
+                f"Table `{schema}.{table}` is created without `enable row level security` in any SQL file of the repo",
+                f"create table {schema}.{table} … (no matching `alter table … enable row level security`)",
+                f"Add `alter table {schema}.{table} enable row level security;` and policies scoped to `auth.uid()`. "
+                "Without RLS, the public anon key reads and writes the whole table. If RLS was switched on in the "
+                "Supabase dashboard instead, confirm it there and add the statement to the repo so it is not lost.",
+            ))
+        elif not state[0]:
+            out.append(finding(
+                "SUPABASE-RLS", "CRITICAL", state[1], state[2],
+                f"Row Level Security switched OFF on `{schema}.{table}` (and never switched back on): "
+                "anyone with the public anon key can read and write every row",
+                state[3],
+                f"Remove this statement, run `alter table {schema}.{table} enable row level security;`, "
+                "then add policies scoped to `auth.uid()`.",
+            ))
+
+    open_writes: dict[tuple[str, str], list[dict]] = {}
+    open_reads: dict[tuple[str, str], dict] = {}
+    for (schema, table, _name), pol in sorted(policies.items(), key=lambda kv: (kv[1]["rel"], kv[1]["line"])):
+        if schema in PRIVATE_SCHEMAS:
+            continue
+        body = pol["body"]
+        open_to_anon = bool(pol["roles"] & {"public", "anon"})
+        if re.search(r"auth\s*\.\s*uid\s*\(\s*\)\s+is\s+null\s+or\b", body, re.I):
+            out.append(finding(
+                "SUPABASE-RLS", "CRITICAL", pol["rel"], pol["line"],
+                f"Policy on `{schema}.{table}` lets every logged-out request through (`auth.uid() is null or …`)",
+                pol["snippet"],
+                "Drop the `auth.uid() is null or` branch; add `to authenticated` and compare `auth.uid()` to the owner column.",
+            ))
+            continue
+        always_true = re.search(r"\b(using|with\s+check)\s*\(\s*true\s*\)", body, re.I)
+        if not (always_true and open_to_anon):
+            continue
+        if pol["cmd"] == "select":
+            open_reads.setdefault((schema, table), pol)
+        else:
+            open_writes.setdefault((schema, table), []).append(pol)
+    for (schema, table), pols in sorted(open_writes.items()):
+        first = pols[0]
+        ops = sorted({p["cmd"].upper() for p in pols}, key=["ALL", "INSERT", "UPDATE", "DELETE"].index)
+        roles = sorted(set().union(*(p["roles"] for p in pols)))
+        out.append(finding(
+            "SUPABASE-RLS", "CRITICAL", first["rel"], first["line"],
+            f"`{schema}.{table}`: anyone (role {', '.join(roles)}) can {'/'.join(ops)} any row "
+            f"(policy `using/with check (true)`, still in force after all migrations)",
+            first["snippet"] + (f"  (+{len(pols) - 1} more open policies on this table)" if len(pols) > 1 else ""),
+            "Restrict to `to authenticated` and replace `true` with an ownership check such as "
+            "`(select auth.uid()) = user_id`.",
+        ))
+    for (schema, table), pol in sorted(open_reads.items()):
+        if (schema, table) in open_writes:
+            continue
+        out.append(suspect(finding(
+            "SUPABASE-RLS", "MEDIUM", pol["rel"], pol["line"],
+            f"`{schema}.{table}` is readable by anyone (`using (true)`): fine for public content, a leak for anything else",
+            pol["snippet"],
+            "Confirm the table holds only public data; otherwise scope the policy to the owner.",
+        )))
+    for (schema, view), info in sorted(views.items()):
+        if schema in PRIVATE_SCHEMAS or info["safe"]:
             continue
         out.append(finding(
-            "SUPABASE-RLS", "CRITICAL", rel, line,
-            f"Table `{schema}.{table}` is created without `enable row level security` in any migration",
-            f"create table {schema}.{table} … (no matching `alter table … enable row level security`)",
-            f"Add `alter table {schema}.{table} enable row level security;` and policies scoped to `auth.uid()`. "
-            "Without RLS, the public anon key reads and writes the whole table.",
+            "SUPABASE-RLS", "HIGH", info["rel"], info["line"],
+            f"View `{schema}.{view}` runs with its owner's rights, so it bypasses the RLS of the tables it reads",
+            info["snippet"],
+            "Recreate it `with (security_invoker = true)` (Postgres 15+), or move it to a non-exposed schema.",
         ))
     return out
 
@@ -332,10 +418,24 @@ def _auth_helpers(root: Path, files: list[str]) -> set[str]:
         text = read_text(root / rel)
         for m in re.finditer(r"export\s+(?:async\s+)?function\s+(\w+)|export\s+const\s+(\w+)\s*=\s*(?:async\s*)?\(", text):
             names.add(m.group(1) or m.group(2))
+    # Any exported helper whose own body asks the auth provider who the caller is
+    # (requireCurrentUser() → supabase.auth.getUser()) is an auth check too.
+    body_checked: set[str] = set()
+    for rel in files:
+        if not rel.endswith(JS_SUFFIXES) or not is_app_path(rel) or ROUTE_FILE_RE.search(rel):
+            continue
+        text = read_text(root / rel)
+        if not text or not AUTH_CALL_RE.search(text):
+            continue
+        starts = list(re.finditer(r"export\s+(?:async\s+)?function\s+(\w+)|export\s+const\s+(\w+)\s*=\s*(?:async\s*)?\(", text))
+        for i, m in enumerate(starts):
+            end = starts[i + 1].start() if i + 1 < len(starts) else len(text)
+            if AUTH_CALL_RE.search(text, m.end(), end):
+                body_checked.add(m.group(1) or m.group(2))
     # Only getters/guards count as an auth check, not every export of an auth module.
     return {n for n in names if n and re.match(
         r"^(get|require|verify|ensure|assert|check|validate|with|protect|authenticate|authorize|current|read)"
-        r"\w*(User|Session|Auth|Admin|Owner|Account|Token|Member|Role|Login|Caller|Me)\w*$", n)}
+        r"\w*(User|Session|Auth|Admin|Owner|Account|Token|Member|Role|Login|Caller|Me)\w*$", n)} | body_checked
 
 
 def _has_auth(text: str, helpers: set[str]) -> bool:
@@ -419,6 +519,16 @@ BY_ID_RE = re.compile(
     r"|\.eq\(\s*['\"]id['\"]\s*,"
 )
 SERVICE_CLIENT_RE = re.compile(r"SERVICE_ROLE|service_role|supabaseAdmin|createAdminClient|adminClient")
+_OWNER = r"(?:user_?id|userId|owner_?id|ownerId|author_?id|authorId|created_?by|createdBy|account_?id|accountId|" \
+         r"profile_?id|profileId|tenant_?id|tenantId|org_?id|orgId)"
+# An actual ownership CHECK, not just the word: a filter on the owner column or a comparison.
+OWNER_CHECK_RE = re.compile(
+    rf"\.(?:eq|match)\(\s*['\"]{_OWNER}['\"]|\.match\(\s*\{{[^}}]*{_OWNER}"
+    rf"|\b{_OWNER}\s*[!=]==?|[!=]==?\s*[\w.?]*\b{_OWNER}\b"
+    rf"|where\s*:\s*\{{[^}}]*\b{_OWNER}\b"
+)
+SERVICE_EQ_ID_RE = re.compile(r"\.eq\(\s*['\"]id['\"]\s*,\s*([A-Za-z_]\w*)\s*\)")
+REQUEST_INPUT_RE = re.compile(r"\b(req|request)\.(json|formData)\s*\(|searchParams\b|\bformData\.get\(")
 
 
 @register("IDOR")
@@ -447,6 +557,25 @@ def check_idor(root: Path, files: list[str], ctx: dict) -> list[dict]:
             out.append(suspect(f))
         else:
             out.append(f)
+    # Service-role client (bypasses RLS) + a row picked by an id the caller sent in the body.
+    flagged = {f["path"] for f in out}
+    for rel, text, _is_route in _routes(root, files):
+        if rel in flagged or not SERVICE_CLIENT_RE.search(text) or not REQUEST_INPUT_RE.search(text):
+            continue
+        if not _has_auth(text, helpers) or OWNER_CHECK_RE.search(text):
+            continue
+        m = SERVICE_EQ_ID_RE.search(text)
+        if not m:
+            continue
+        ln = line_of(text, m.start())
+        out.append(finding(
+            "IDOR", "HIGH", rel, ln,
+            f"Service-role client (bypasses RLS) reads or writes the row whose id `{m.group(1)}` comes from the "
+            "request, and nothing checks that row belongs to the caller",
+            text.splitlines()[ln - 1].strip()[:200],
+            "Add `.eq('user_id', user.id)` to the query, or load the row first and return 404 when its owner is not "
+            "the caller. Use the user's own Supabase client where RLS can enforce this.",
+        ))
     return out
 
 
