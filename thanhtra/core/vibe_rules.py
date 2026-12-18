@@ -736,3 +736,44 @@ def check_agent_config(root: Path, files: list[str], ctx: dict) -> list[dict]:
                 "Make sure you wrote or reviewed every command it runs.",
             )))
     return out
+
+
+# --------------------------------------------------------------------------
+# Attack surface (for the report's threat-model page; facts only, no verdicts)
+# --------------------------------------------------------------------------
+
+SERVER_ENV_RE = re.compile(r"process\.env\.([A-Z][A-Z0-9_]{2,})")
+CLIENT_SUPABASE_RE = re.compile(r"\.from\(\s*['\"]\w+['\"]\s*\)")
+
+
+def attack_surface(root: Path, files: list[str]) -> dict:
+    routes, actions = [], []
+    for rel, _text, is_route in _routes(root, files):
+        (routes if is_route else actions).append(rel)
+    client_db = []
+    env_names: set[str] = set()
+    for rel in files:
+        if not rel.endswith(JS_SUFFIXES) or not is_app_path(rel):
+            continue
+        text = read_text(root / rel)
+        if not text:
+            continue
+        env_names.update(SERVER_ENV_RE.findall(text))
+        if _is_client_file(rel, text) and CLIENT_SUPABASE_RE.search(text):
+            client_db.append(rel)
+    state = _replay_sql(root, files) if _sql_files(files) else {"created": {}, "rls": {}}
+    tables = sorted(f"{s}.{t}" for (s, t) in state["created"] if s not in PRIVATE_SCHEMAS)
+    unprotected = sorted(f"{s}.{t}" for (s, t) in state["created"]
+                         if s not in PRIVATE_SCHEMAS and not (state["rls"].get((s, t)) or (False,))[0])
+    public_env = sorted(n for n in env_names if re.match(PUBLIC_PREFIX, n))
+    return {
+        "route_handlers": sorted(routes),
+        "server_actions": sorted(actions),
+        "client_db_files": sorted(client_db),
+        "tables": tables,
+        "tables_without_rls": unprotected,
+        "server_env_names": sorted(env_names - set(public_env)),
+        "public_env_names": public_env,
+        "agent_config_files": sorted(f for f in files if AGENT_SETTINGS_RE.search(f) or INSTRUCTION_FILE_RE.search(f)
+                                     or re.search(r"(^|/)\.vscode/tasks\.json$|(^|/)\.mcp\.json$", f)),
+    }

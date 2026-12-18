@@ -89,6 +89,17 @@ def scan(args: argparse.Namespace) -> int:
                 print("thanhtra: --sarif needs a triage verdict, aborting", file=sys.stderr)
                 return 1
     if getattr(args, "report", None) == "md":
+        document["thanhtra_version"] = __version__
+        if getattr(args, "context", None):
+            document["context"] = Path(args.context).read_text(encoding="utf-8")[:4000]
+        if getattr(args, "reader", None):
+            document["reader"] = args.reader
+        if getattr(args, "retest_of", None):
+            prev = json.loads(Path(args.retest_of).read_text(encoding="utf-8"))
+            pev = prev.get("evidence") or prev
+            document["previous_scan"] = {"generated_at": prev.get("generated_at"),
+                                         "commit": (pev.get("scope") or {}).get("commit"),
+                                         "certain_findings": pev.get("certain_findings") or []}
         from thanhtra.core.report import render_markdown
         output = render_markdown(document, lang=args.lang).rstrip("\n")
     else:
@@ -205,6 +216,9 @@ def build_parser(prog: str = "thanhtra") -> argparse.ArgumentParser:
         help="emit a readable two-tier Markdown report (certain findings + suspect appendix) instead of JSON",
     )
     scan_parser.add_argument("--lang", choices=["vi", "en"], default="vi", help="report language (default vi)")
+    scan_parser.add_argument("--context", help="text/markdown file from the client (what the app does, users, sensitive data); quoted on the report's threat-model page")
+    scan_parser.add_argument("--reader", help="who reviewed the findings (person and/or model name), printed in the report's method section")
+    scan_parser.add_argument("--retest-of", help="JSON of an earlier scan of the same app; the report lists findings fixed / still present / new")
     scan_parser.set_defaults(func=scan)
 
     triage_parser = subparsers.add_parser(

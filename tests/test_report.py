@@ -62,3 +62,45 @@ class AppPathTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AuditorSectionsTest(unittest.TestCase):
+    """Scope / method / threat model / not-checked / re-test (auditor-style report)."""
+
+    def test_finding_id_survives_line_shift(self):
+        moved = dict(F, line=40)
+        self.assertEqual(report.finding_id(F), report.finding_id(moved))
+        other = dict(F, path="supabase/migrations/2.sql")
+        self.assertNotEqual(report.finding_id(F), report.finding_id(other))
+
+    def test_scope_pins_commit_and_hides_local_path(self):
+        d = doc([F], {})
+        d["root"] = "/Users/someone/private/app"
+        d["evidence"]["scope"] = {"commit": "abcdef1234567890", "branch": "main", "dirty_files": 2,
+                                  "tools": {"gitleaks": "8.30.1", "osv-scanner": None}}
+        md = report.render_markdown(d, "en")
+        self.assertIn("`abcdef123456`", md)
+        self.assertIn("osv-scanner not installed", md)
+        self.assertNotIn("/Users/someone", md)
+
+    def test_not_checked_lists_all_asvs_chapters(self):
+        md = report.render_markdown(doc([], {}), "vi")
+        for i in range(1, 18):
+            self.assertIn(f"| V{i} ", md)
+        self.assertIn("Chưa kiểm", md)
+
+    def test_context_is_quoted_in_threat_model(self):
+        d = doc([], {})
+        d["context"] = "Clinic booking app\nStores patient phone numbers"
+        md = report.render_markdown(d, "en")
+        self.assertIn("> Stores patient phone numbers", md)
+
+    def test_retest_marks_fixed_still_new(self):
+        fixed = vibe.finding("IDOR", "HIGH", "src/app/api/a/[id]/route.ts", 5, "owner not checked", "", "")
+        new = vibe.finding("ROUTE-MISSING-AUTH", "HIGH", "src/app/api/b/route.ts", 3, "no auth", "", "")
+        d = doc([F, new], {})
+        d["previous_scan"] = {"generated_at": "earlier", "certain_findings": [F, fixed]}
+        md = report.render_markdown(d, "en")
+        self.assertRegex(md, r"IDOR.*\| Fixed \|")
+        self.assertRegex(md, r"SUPABASE-RLS.*\| Still present \|")
+        self.assertRegex(md, r"ROUTE-MISSING-AUTH.*\| New \|")

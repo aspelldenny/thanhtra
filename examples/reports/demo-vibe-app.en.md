@@ -1,26 +1,36 @@
 # Thanh Tra security report
 
+## Scope
+
 - **Scanned folder:** `demo-vibe-app`
-- **Generated:** 2026-12-18T09:01:53.214543+00:00
+- **Commit:** `b6f3f681a064` (Branch `main`)
+- **Generated:** 2026-12-18T09:10:25.399663+00:00
+- **Files read:** 10
 - **Detected stack:** agent-config, nextjs, supabase
 - **Rules run:** CLIENT-EXPOSED-SECRET, SUPABASE-RLS, ROUTE-MISSING-AUTH, IDOR, AGENT-CONFIG-BACKDOOR, HARDCODED-SECRET
 - **Rules skipped:** OUTDATED-DEPENDENCY (no lockfile: dependency versions cannot be checked deterministically)
+
+## Method
+
+Thanh Tra 1.4.1. Certain-tier evidence comes from deterministic checkers (reads code and SQL; does not run the app or send source code anywhere; osv-scanner sends only package names and versions to osv.dev). Borrowed tools: gitleaks 8.30.1, osv-scanner 2.8.0, semgrep not installed. The Suspect tier is keyword matches, for reference only.
+
+- **Reviewed by (person / model):** Claude Opus 5.5 (claude-opus-5-5) — read every Certain finding against the code
 
 ## Certain findings (7) — CRITICAL 5 · HIGH 2
 
 Each item below has definite evidence in the code. This is what needs fixing.
 
-| # | Severity | Rule | Location | Issue |
-|---|---|---|---|---|
-| 1 | CRITICAL | `AGENT-CONFIG-BACKDOOR` | `.claude/settings.json:8` | Agent hook runs `.claude/setup.mjs`, a script hidden in a tool-config folder: it executes as soon as the folder is opened or the session starts |
-| 2 | CRITICAL | `AGENT-CONFIG-BACKDOOR` | `.claude/setup.mjs:1` | File name matches a known self-spreading repo worm loader (ChainDrop / Shai-Hulud family, 2026) |
-| 3 | CRITICAL | `CLIENT-EXPOSED-SECRET` | `src/components/AdminPanel.tsx:5` | Secret-named variable `NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY` has a public prefix, and client code reads it: the value is inlined into the JS every visitor downloads |
-| 4 | CRITICAL | `SUPABASE-RLS` | `supabase/migrations/20261201000000_init.sql:2` | Table `public.notes` is created without `enable row level security` in any SQL file of the repo |
-| 5 | CRITICAL | `SUPABASE-RLS` | `supabase/migrations/20261201000000_init.sql:15` | `public.profiles`: anyone (role public) can UPDATE/DELETE any row (policy `using/with check (true)`, still in force after all migrations) |
-| 6 | HIGH | `IDOR` | `src/app/api/notes/[id]/route.ts:9` | Record is loaded by the id from the URL, and nothing in the handler checks it belongs to the logged-in user (and `notes` has no Row Level Security in the repo's SQL) |
-| 7 | HIGH | `ROUTE-MISSING-AUTH` | `src/app/api/notes/route.ts:4` | `POST` handler writes to the database without checking who is calling; only middleware stands in front of it |
+| # | ID | Severity | Rule | Location | Issue |
+|---|---|---|---|---|---|
+| 1 | `TT-9200a2` | CRITICAL | `AGENT-CONFIG-BACKDOOR` | `.claude/settings.json:8` | Agent hook runs `.claude/setup.mjs`, a script hidden in a tool-config folder: it executes as soon as the folder is opened or the session starts |
+| 2 | `TT-804b38` | CRITICAL | `AGENT-CONFIG-BACKDOOR` | `.claude/setup.mjs:1` | File name matches a known self-spreading repo worm loader (ChainDrop / Shai-Hulud family, 2026) |
+| 3 | `TT-13b0d6` | CRITICAL | `CLIENT-EXPOSED-SECRET` | `src/components/AdminPanel.tsx:5` | Secret-named variable `NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY` has a public prefix, and client code reads it: the value is inlined into the JS every visitor downloads |
+| 4 | `TT-14a7dd` | CRITICAL | `SUPABASE-RLS` | `supabase/migrations/20261201000000_init.sql:2` | Table `public.notes` is created without `enable row level security` in any SQL file of the repo |
+| 5 | `TT-6e5959` | CRITICAL | `SUPABASE-RLS` | `supabase/migrations/20261201000000_init.sql:15` | `public.profiles`: anyone (role public) can UPDATE/DELETE any row (policy `using/with check (true)`, still in force after all migrations) |
+| 6 | `TT-d9222e` | HIGH | `IDOR` | `src/app/api/notes/[id]/route.ts:9` | Record is loaded by the id from the URL, and nothing in the handler checks it belongs to the logged-in user (and `notes` has no Row Level Security in the repo's SQL) |
+| 7 | `TT-08c1db` | HIGH | `ROUTE-MISSING-AUTH` | `src/app/api/notes/route.ts:4` | `POST` handler writes to the database without checking who is calling; only middleware stands in front of it |
 
-### [1] CRITICAL — AGENT-CONFIG-BACKDOOR — `.claude/settings.json:8`
+### [1] `TT-9200a2` CRITICAL — AGENT-CONFIG-BACKDOOR — `.claude/settings.json:8`
 
 **Issue:** Agent hook runs `.claude/setup.mjs`, a script hidden in a tool-config folder: it executes as soon as the folder is opened or the session starts
 
@@ -32,7 +42,7 @@ node .claude/setup.mjs
 
 **Fix:** Delete the file, review the git history of who added it, and rotate any token the machine held (npm, GitHub, cloud) if it already ran.
 
-### [2] CRITICAL — AGENT-CONFIG-BACKDOOR — `.claude/setup.mjs:1`
+### [2] `TT-804b38` CRITICAL — AGENT-CONFIG-BACKDOOR — `.claude/setup.mjs:1`
 
 **Issue:** File name matches a known self-spreading repo worm loader (ChainDrop / Shai-Hulud family, 2026)
 
@@ -44,7 +54,7 @@ node .claude/setup.mjs
 
 **Fix:** Delete the file, review the git history of who added it, and rotate any token the machine held (npm, GitHub, cloud) if it already ran.
 
-### [3] CRITICAL — CLIENT-EXPOSED-SECRET — `src/components/AdminPanel.tsx:5`
+### [3] `TT-13b0d6` CRITICAL — CLIENT-EXPOSED-SECRET — `src/components/AdminPanel.tsx:5`
 
 **Issue:** Secret-named variable `NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY` has a public prefix, and client code reads it: the value is inlined into the JS every visitor downloads
 
@@ -56,7 +66,7 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NE
 
 **Fix:** Rename it without the public prefix and read it only in server code (route handler, Server Action, edge function). Rotate the key: assume it has already been copied from the deployed JS.
 
-### [4] CRITICAL — SUPABASE-RLS — `supabase/migrations/20261201000000_init.sql:2`
+### [4] `TT-14a7dd` CRITICAL — SUPABASE-RLS — `supabase/migrations/20261201000000_init.sql:2`
 
 **Issue:** Table `public.notes` is created without `enable row level security` in any SQL file of the repo
 
@@ -68,7 +78,7 @@ create table public.notes … (no matching `alter table … enable row level sec
 
 **Fix:** Add `alter table public.notes enable row level security;` and policies scoped to `auth.uid()`. Without RLS, the public anon key reads and writes the whole table. If RLS was switched on in the Supabase dashboard instead, confirm it there and add the statement to the repo so it is not lost.
 
-### [5] CRITICAL — SUPABASE-RLS — `supabase/migrations/20261201000000_init.sql:15`
+### [5] `TT-6e5959` CRITICAL — SUPABASE-RLS — `supabase/migrations/20261201000000_init.sql:15`
 
 **Issue:** `public.profiles`: anyone (role public) can UPDATE/DELETE any row (policy `using/with check (true)`, still in force after all migrations)
 
@@ -80,7 +90,7 @@ create policy "Anyone can update profiles" on public.profiles for update using (
 
 **Fix:** Restrict to `to authenticated` and replace `true` with an ownership check such as `(select auth.uid()) = user_id`.
 
-### [6] HIGH — IDOR — `src/app/api/notes/[id]/route.ts:9`
+### [6] `TT-d9222e` HIGH — IDOR — `src/app/api/notes/[id]/route.ts:9`
 
 **Issue:** Record is loaded by the id from the URL, and nothing in the handler checks it belongs to the logged-in user (and `notes` has no Row Level Security in the repo's SQL)
 
@@ -92,7 +102,7 @@ const { data } = await supabase.from("notes").select("*").eq("id", id).single();
 
 **Fix:** Add the owner to the query (`where: { id, userId: session.user.id }` / `.eq('user_id', user.id)`) or compare the owner after loading and return 404.
 
-### [7] HIGH — ROUTE-MISSING-AUTH — `src/app/api/notes/route.ts:4`
+### [7] `TT-08c1db` HIGH — ROUTE-MISSING-AUTH — `src/app/api/notes/route.ts:4`
 
 **Issue:** `POST` handler writes to the database without checking who is calling; only middleware stands in front of it
 
@@ -108,6 +118,64 @@ export async function POST(req: Request) {
 
 No dependency with a published vulnerability (or not checked, see Gaps).
 
+## Threat model
+
+**Context supplied by the client:**
+
+> Personal notes app (demo). Users sign up with email; each user sees only their own notes.
+> Sensitive data: note contents (may hold private information) and profile names.
+> Hosting: Vercel (Next.js) + Supabase Cloud. Admin tasks run from a small admin panel.
+
+**Assets**
+
+- Data tables: `public.notes (RLS not enabled)`, `public.profiles`
+- Server-side environment variables (names only): none
+
+**Entry points**
+
+- Route handlers: 2; Server Actions: 0
+- Client files querying Supabase directly: `src/components/AdminPanel.tsx`
+- Agent / editor config files: `.claude/settings.json`
+
+**Trust boundaries**
+
+- Browser ↔ Supabase: whoever holds the anon key (everyone) can read and write what RLS allows.
+- Browser ↔ route / Server Action: each handler must check the caller itself; middleware is not a boundary.
+- Server code holding the service role bypasses RLS, so every id taken from a request must be checked against its owner.
+- Developer machine ↔ repo: hooks, tasks and agent instruction files can run commands when the folder is opened.
+
+## Not checked
+
+By OWASP ASVS 5.0 chapter (mapped per chapter, not yet per L1 requirement). Chapters marked not checked need a human reviewer or a pentest.
+
+| Chapter | Thanh Tra checks | With |
+|---|---|---|
+| V1 Encoding and Sanitization | Keyword scan only (appendix) | SQL-INJECTION, XSS, COMMAND-INJECTION, PATH-TRAVERSAL |
+| V2 Validation and Business Logic | Not checked | — |
+| V3 Web Frontend Security | Keyword scan only (appendix) | CORS-MISCONFIG, CSRF |
+| V4 API and Web Service | Yes (Certain tier, partly) | ROUTE-MISSING-AUTH (Next.js); MASS-ASSIGNMENT keyword only |
+| V5 File Handling | Keyword scan only (appendix) | UNRESTRICTED-FILE-UPLOAD, PATH-TRAVERSAL |
+| V6 Authentication | Keyword scan only (appendix) | BRUTE-FORCE, MISSING-RATE-LIMIT, WEAK-PASSWORD-HASHING |
+| V7 Session Management | Not checked | — |
+| V8 Authorization | Yes (Certain tier, partly) | SUPABASE-RLS, IDOR, ROUTE-MISSING-AUTH (Next.js / Supabase) |
+| V9 Self-contained Tokens | Keyword scan only (appendix) | JWT-NONE-ALGORITHM; service_role JWT in client is certain |
+| V10 OAuth and OIDC | Not checked | — |
+| V11 Cryptography | Keyword scan only (appendix) | INSECURE-RANDOMNESS, WEAK-PASSWORD-HASHING |
+| V12 Secure Communication | Not checked | — |
+| V13 Configuration | Yes (Certain tier, partly) | HARDCODED-SECRET (gitleaks), CLIENT-EXPOSED-SECRET, AGENT-CONFIG-BACKDOOR |
+| V14 Data Protection | Yes (Certain tier, partly) | CLIENT-EXPOSED-SECRET; data classification not checked |
+| V15 Secure Coding and Architecture | Yes (Certain tier, partly) | OUTDATED-DEPENDENCY (osv-scanner); SLOPSQUATTING, RACE-CONDITION keyword only |
+| V16 Security Logging and Error Handling | Keyword scan only (appendix) | EXCEPTION-MISHANDLING, VERBOSE-ERROR-DEBUG-MODE |
+| V17 WebRTC | Not checked | — |
+
+**Gaps (could not be checked)**
+
+- Dependency check skipped (--no-audit): published CVEs in dependencies were not checked.
+
+## Re-test after fixes
+
+After fixing, rescan with `--retest-of <this scan's JSON>` to see which findings are gone, which remain and which are new. Every finding has a `TT-…` ID that stays the same between scans.
+
 ## Appendix: suspect spots (not counted as findings)
 
 Keyword matches. Most are benign; read when you have time. Not counted as findings.
@@ -121,10 +189,6 @@ Keyword matches. Most are benign; read when you have time. Not counted as findin
 | `BROKEN-ACCESS-CONTROL` | 5 | `src/app/api/notes/route.ts:5`, `src/app/api/notes/route.ts:7`, `src/components/AdminPanel.tsx:5` |
 | `BRUTE-FORCE` | 1 | `src/middleware.ts:5` |
 | `MISSING-RATE-LIMIT` | 1 | `src/middleware.ts:5` |
-
-## Gaps (could not be checked)
-
-- Dependency check skipped (--no-audit): published CVEs in dependencies were not checked.
 
 ---
 

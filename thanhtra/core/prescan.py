@@ -875,6 +875,26 @@ def _load_trust_collector():
     return _load_sibling("trust").collect_agent_trust_signals
 
 
+def attack_surface(root: Path, files: list[str]) -> dict:
+    try:
+        return _load_sibling("vibe_rules").attack_surface(root, files)
+    except Exception as exc:  # report page is best-effort; never fail the scan for it
+        return {"error": f"attack surface not computed: {exc.__class__.__name__}"}
+
+
+def scan_scope(root: Path, is_git: bool) -> dict:
+    scope = {"folder": root.name, "is_git": is_git, "commit": None, "branch": None, "dirty_files": None}
+    if is_git:
+        rc, out, _ = run(["git", "rev-parse", "HEAD"], root, timeout=5)
+        scope["commit"] = out.strip() if rc == 0 else None
+        rc, out, _ = run(["git", "rev-parse", "--abbrev-ref", "HEAD"], root, timeout=5)
+        scope["branch"] = out.strip() if rc == 0 else None
+        rc, out, _ = run(["git", "status", "--porcelain"], root, timeout=10)
+        scope["dirty_files"] = len([l for l in out.splitlines() if l.strip()]) if rc == 0 else None
+    scope["tools"] = _load_sibling("external").tool_versions()
+    return scope
+
+
 def build_evidence(
     root: Path,
     *,
@@ -976,6 +996,8 @@ def build_evidence(
     evidence["suspect_findings"] = suspect
     evidence["tiers"] = vibe.tier_summary(certain, evidence["hotspots_by_rule"], suspect)
     evidence["tool_gaps"] = tool_gaps
+    evidence["attack_surface"] = attack_surface(root, files)
+    evidence["scope"] = scan_scope(root, is_git)
     evidence["fingerprint_sha256"] = evidence_fingerprint(evidence)
     return evidence
 

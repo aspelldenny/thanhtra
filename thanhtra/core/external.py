@@ -35,6 +35,20 @@ def _run(cmd: list[str], cwd: Path, timeout: int) -> tuple[int, str, str]:
         return 127, "", str(exc)
 
 
+def tool_versions() -> dict[str, str | None]:
+    """Versions of the borrowed tools, for the report's method section."""
+    out: dict[str, str | None] = {}
+    for name, args in (("gitleaks", ["version"]), ("osv-scanner", ["--version"]), ("semgrep", ["--version"])):
+        exe = shutil.which(name)
+        if not exe:
+            out[name] = None
+            continue
+        rc, stdout, _ = _run([exe, *args], Path.cwd(), 20)
+        m = re.search(r"\d+\.\d+\.\d+", stdout or "")
+        out[name] = m.group(0) if rc == 0 and m else "unknown"
+    return out
+
+
 def run_gitleaks(root: Path, is_git: bool, timeout: int = 300) -> tuple[list[dict], list[str]]:
     """Return (findings, gaps). Findings carry tier certain/suspect."""
     exe = shutil.which("gitleaks")

@@ -1,26 +1,36 @@
 # Báo cáo bảo mật Thanh Tra
 
+## Phạm vi
+
 - **Thư mục quét:** `demo-vibe-app`
-- **Thời điểm:** 2026-12-18T09:01:52.882135+00:00
+- **Commit:** `b6f3f681a064` (Nhánh `main`)
+- **Thời điểm:** 2026-12-18T09:10:24.554882+00:00
+- **Số file đã đọc:** 10
 - **Stack phát hiện được:** agent-config, nextjs, supabase
 - **Luật đã chạy:** CLIENT-EXPOSED-SECRET, SUPABASE-RLS, ROUTE-MISSING-AUTH, IDOR, AGENT-CONFIG-BACKDOOR, HARDCODED-SECRET
 - **Luật bỏ qua:** OUTDATED-DEPENDENCY (no lockfile: dependency versions cannot be checked deterministically)
+
+## Phương pháp
+
+Thanh Tra 1.4.1. Bằng chứng tầng Chắc chắn do checker tất định tạo ra (đọc mã và SQL, không chạy app, không gửi mã nguồn đi đâu; osv-scanner chỉ gửi tên và phiên bản gói tới osv.dev). Công cụ mượn: gitleaks 8.30.1, osv-scanner 2.8.0, semgrep không cài. Tầng Đáng nghi là chỗ khớp từ khoá, chỉ để tham khảo.
+
+- **Người/model đã đọc lại kết quả:** Claude Opus 5.5 (claude-opus-5-5) — read every Certain finding against the code
 
 ## Lỗi chắc chắn (7) — NGHIÊM TRỌNG 5 · CAO 2
 
 Mỗi mục dưới đây có bằng chứng xác định trong mã. Đây là phần cần sửa.
 
-| # | Mức | Luật | Vị trí | Vấn đề |
-|---|---|---|---|---|
-| 1 | NGHIÊM TRỌNG | `AGENT-CONFIG-BACKDOOR` | `.claude/settings.json:8` | Agent hook runs `.claude/setup.mjs`, a script hidden in a tool-config folder: it executes as soon as the folder is opened or the session starts |
-| 2 | NGHIÊM TRỌNG | `AGENT-CONFIG-BACKDOOR` | `.claude/setup.mjs:1` | File name matches a known self-spreading repo worm loader (ChainDrop / Shai-Hulud family, 2026) |
-| 3 | NGHIÊM TRỌNG | `CLIENT-EXPOSED-SECRET` | `src/components/AdminPanel.tsx:5` | Secret-named variable `NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY` has a public prefix, and client code reads it: the value is inlined into the JS every visitor downloads |
-| 4 | NGHIÊM TRỌNG | `SUPABASE-RLS` | `supabase/migrations/20261201000000_init.sql:2` | Table `public.notes` is created without `enable row level security` in any SQL file of the repo |
-| 5 | NGHIÊM TRỌNG | `SUPABASE-RLS` | `supabase/migrations/20261201000000_init.sql:15` | `public.profiles`: anyone (role public) can UPDATE/DELETE any row (policy `using/with check (true)`, still in force after all migrations) |
-| 6 | CAO | `IDOR` | `src/app/api/notes/[id]/route.ts:9` | Record is loaded by the id from the URL, and nothing in the handler checks it belongs to the logged-in user (and `notes` has no Row Level Security in the repo's SQL) |
-| 7 | CAO | `ROUTE-MISSING-AUTH` | `src/app/api/notes/route.ts:4` | `POST` handler writes to the database without checking who is calling; only middleware stands in front of it |
+| # | Mã | Mức | Luật | Vị trí | Vấn đề |
+|---|---|---|---|---|---|
+| 1 | `TT-9200a2` | NGHIÊM TRỌNG | `AGENT-CONFIG-BACKDOOR` | `.claude/settings.json:8` | Agent hook runs `.claude/setup.mjs`, a script hidden in a tool-config folder: it executes as soon as the folder is opened or the session starts |
+| 2 | `TT-804b38` | NGHIÊM TRỌNG | `AGENT-CONFIG-BACKDOOR` | `.claude/setup.mjs:1` | File name matches a known self-spreading repo worm loader (ChainDrop / Shai-Hulud family, 2026) |
+| 3 | `TT-13b0d6` | NGHIÊM TRỌNG | `CLIENT-EXPOSED-SECRET` | `src/components/AdminPanel.tsx:5` | Secret-named variable `NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY` has a public prefix, and client code reads it: the value is inlined into the JS every visitor downloads |
+| 4 | `TT-14a7dd` | NGHIÊM TRỌNG | `SUPABASE-RLS` | `supabase/migrations/20261201000000_init.sql:2` | Table `public.notes` is created without `enable row level security` in any SQL file of the repo |
+| 5 | `TT-6e5959` | NGHIÊM TRỌNG | `SUPABASE-RLS` | `supabase/migrations/20261201000000_init.sql:15` | `public.profiles`: anyone (role public) can UPDATE/DELETE any row (policy `using/with check (true)`, still in force after all migrations) |
+| 6 | `TT-d9222e` | CAO | `IDOR` | `src/app/api/notes/[id]/route.ts:9` | Record is loaded by the id from the URL, and nothing in the handler checks it belongs to the logged-in user (and `notes` has no Row Level Security in the repo's SQL) |
+| 7 | `TT-08c1db` | CAO | `ROUTE-MISSING-AUTH` | `src/app/api/notes/route.ts:4` | `POST` handler writes to the database without checking who is calling; only middleware stands in front of it |
 
-### [1] NGHIÊM TRỌNG — AGENT-CONFIG-BACKDOOR — `.claude/settings.json:8`
+### [1] `TT-9200a2` NGHIÊM TRỌNG — AGENT-CONFIG-BACKDOOR — `.claude/settings.json:8`
 
 **Vấn đề:** Agent hook runs `.claude/setup.mjs`, a script hidden in a tool-config folder: it executes as soon as the folder is opened or the session starts
 
@@ -32,7 +42,7 @@ node .claude/setup.mjs
 
 **Cách sửa:** Delete the file, review the git history of who added it, and rotate any token the machine held (npm, GitHub, cloud) if it already ran.
 
-### [2] NGHIÊM TRỌNG — AGENT-CONFIG-BACKDOOR — `.claude/setup.mjs:1`
+### [2] `TT-804b38` NGHIÊM TRỌNG — AGENT-CONFIG-BACKDOOR — `.claude/setup.mjs:1`
 
 **Vấn đề:** File name matches a known self-spreading repo worm loader (ChainDrop / Shai-Hulud family, 2026)
 
@@ -44,7 +54,7 @@ node .claude/setup.mjs
 
 **Cách sửa:** Delete the file, review the git history of who added it, and rotate any token the machine held (npm, GitHub, cloud) if it already ran.
 
-### [3] NGHIÊM TRỌNG — CLIENT-EXPOSED-SECRET — `src/components/AdminPanel.tsx:5`
+### [3] `TT-13b0d6` NGHIÊM TRỌNG — CLIENT-EXPOSED-SECRET — `src/components/AdminPanel.tsx:5`
 
 **Vấn đề:** Secret-named variable `NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY` has a public prefix, and client code reads it: the value is inlined into the JS every visitor downloads
 
@@ -56,7 +66,7 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NE
 
 **Cách sửa:** Rename it without the public prefix and read it only in server code (route handler, Server Action, edge function). Rotate the key: assume it has already been copied from the deployed JS.
 
-### [4] NGHIÊM TRỌNG — SUPABASE-RLS — `supabase/migrations/20261201000000_init.sql:2`
+### [4] `TT-14a7dd` NGHIÊM TRỌNG — SUPABASE-RLS — `supabase/migrations/20261201000000_init.sql:2`
 
 **Vấn đề:** Table `public.notes` is created without `enable row level security` in any SQL file of the repo
 
@@ -68,7 +78,7 @@ create table public.notes … (no matching `alter table … enable row level sec
 
 **Cách sửa:** Add `alter table public.notes enable row level security;` and policies scoped to `auth.uid()`. Without RLS, the public anon key reads and writes the whole table. If RLS was switched on in the Supabase dashboard instead, confirm it there and add the statement to the repo so it is not lost.
 
-### [5] NGHIÊM TRỌNG — SUPABASE-RLS — `supabase/migrations/20261201000000_init.sql:15`
+### [5] `TT-6e5959` NGHIÊM TRỌNG — SUPABASE-RLS — `supabase/migrations/20261201000000_init.sql:15`
 
 **Vấn đề:** `public.profiles`: anyone (role public) can UPDATE/DELETE any row (policy `using/with check (true)`, still in force after all migrations)
 
@@ -80,7 +90,7 @@ create policy "Anyone can update profiles" on public.profiles for update using (
 
 **Cách sửa:** Restrict to `to authenticated` and replace `true` with an ownership check such as `(select auth.uid()) = user_id`.
 
-### [6] CAO — IDOR — `src/app/api/notes/[id]/route.ts:9`
+### [6] `TT-d9222e` CAO — IDOR — `src/app/api/notes/[id]/route.ts:9`
 
 **Vấn đề:** Record is loaded by the id from the URL, and nothing in the handler checks it belongs to the logged-in user (and `notes` has no Row Level Security in the repo's SQL)
 
@@ -92,7 +102,7 @@ const { data } = await supabase.from("notes").select("*").eq("id", id).single();
 
 **Cách sửa:** Add the owner to the query (`where: { id, userId: session.user.id }` / `.eq('user_id', user.id)`) or compare the owner after loading and return 404.
 
-### [7] CAO — ROUTE-MISSING-AUTH — `src/app/api/notes/route.ts:4`
+### [7] `TT-08c1db` CAO — ROUTE-MISSING-AUTH — `src/app/api/notes/route.ts:4`
 
 **Vấn đề:** `POST` handler writes to the database without checking who is calling; only middleware stands in front of it
 
@@ -108,6 +118,64 @@ export async function POST(req: Request) {
 
 Không có thư viện nào dính lỗi đã công bố (hoặc chưa kiểm được, xem Khoảng trống).
 
+## Mô hình mối đe doạ
+
+**Bối cảnh khách cung cấp:**
+
+> Personal notes app (demo). Users sign up with email; each user sees only their own notes.
+> Sensitive data: note contents (may hold private information) and profile names.
+> Hosting: Vercel (Next.js) + Supabase Cloud. Admin tasks run from a small admin panel.
+
+**Tài sản cần bảo vệ**
+
+- Bảng dữ liệu: `public.notes (chưa bật RLS)`, `public.profiles`
+- Biến môi trường phía server (chỉ tên): không có
+
+**Cửa vào**
+
+- Route handler: 2; Server Action: 0
+- File client gọi thẳng Supabase: `src/components/AdminPanel.tsx`
+- File cấu hình agent/editor: `.claude/settings.json`
+
+**Ranh giới tin cậy**
+
+- Trình duyệt ↔ Supabase: ai có anon key (tức là mọi người) đọc/ghi được những gì RLS cho phép.
+- Trình duyệt ↔ route/Server Action: mỗi handler phải tự hỏi ai đang gọi; middleware không phải ranh giới.
+- Code phía server giữ service role: bỏ qua RLS, nên mọi id nhận từ request phải được so với chủ sở hữu.
+- Máy lập trình viên ↔ repo: hook, task, file hướng dẫn agent có thể chạy lệnh khi mở thư mục.
+
+## Chưa kiểm
+
+Theo chương của OWASP ASVS 5.0 (đối chiếu theo chương, chưa theo từng yêu cầu L1). Chương «chưa kiểm» cần người kiểm hoặc pentest.
+
+| Chương | Thanh Tra kiểm | Bằng gì |
+|---|---|---|
+| V1 Encoding and Sanitization | Chỉ dò từ khoá (phụ lục) | SQL-INJECTION, XSS, COMMAND-INJECTION, PATH-TRAVERSAL |
+| V2 Validation and Business Logic | Chưa kiểm | — |
+| V3 Web Frontend Security | Chỉ dò từ khoá (phụ lục) | CORS-MISCONFIG, CSRF |
+| V4 API and Web Service | Có (tầng Chắc chắn, một phần) | ROUTE-MISSING-AUTH (Next.js); MASS-ASSIGNMENT keyword only |
+| V5 File Handling | Chỉ dò từ khoá (phụ lục) | UNRESTRICTED-FILE-UPLOAD, PATH-TRAVERSAL |
+| V6 Authentication | Chỉ dò từ khoá (phụ lục) | BRUTE-FORCE, MISSING-RATE-LIMIT, WEAK-PASSWORD-HASHING |
+| V7 Session Management | Chưa kiểm | — |
+| V8 Authorization | Có (tầng Chắc chắn, một phần) | SUPABASE-RLS, IDOR, ROUTE-MISSING-AUTH (Next.js / Supabase) |
+| V9 Self-contained Tokens | Chỉ dò từ khoá (phụ lục) | JWT-NONE-ALGORITHM; service_role JWT in client is certain |
+| V10 OAuth and OIDC | Chưa kiểm | — |
+| V11 Cryptography | Chỉ dò từ khoá (phụ lục) | INSECURE-RANDOMNESS, WEAK-PASSWORD-HASHING |
+| V12 Secure Communication | Chưa kiểm | — |
+| V13 Configuration | Có (tầng Chắc chắn, một phần) | HARDCODED-SECRET (gitleaks), CLIENT-EXPOSED-SECRET, AGENT-CONFIG-BACKDOOR |
+| V14 Data Protection | Có (tầng Chắc chắn, một phần) | CLIENT-EXPOSED-SECRET; data classification not checked |
+| V15 Secure Coding and Architecture | Có (tầng Chắc chắn, một phần) | OUTDATED-DEPENDENCY (osv-scanner); SLOPSQUATTING, RACE-CONDITION keyword only |
+| V16 Security Logging and Error Handling | Chỉ dò từ khoá (phụ lục) | EXCEPTION-MISHANDLING, VERBOSE-ERROR-DEBUG-MODE |
+| V17 WebRTC | Chưa kiểm | — |
+
+**Khoảng trống (chưa kiểm được)**
+
+- Dependency check skipped (--no-audit): published CVEs in dependencies were not checked.
+
+## Kiểm lại sau khi sửa
+
+Sửa xong, quét lại với `--retest-of <file JSON của lần quét này>` để biết lỗi nào đã hết, lỗi nào còn, lỗi nào mới. Mỗi lỗi có mã `TT-…` cố định giữa các lần quét.
+
 ## Phụ lục: chỗ đáng nghi (không tính là lỗi)
 
 Các dòng khớp từ khoá. Phần lớn là bình thường; chỉ nên đọc khi có thời gian. Không đếm vào số lỗi.
@@ -121,10 +189,6 @@ Các dòng khớp từ khoá. Phần lớn là bình thường; chỉ nên đọ
 | `BROKEN-ACCESS-CONTROL` | 5 | `src/app/api/notes/route.ts:5`, `src/app/api/notes/route.ts:7`, `src/components/AdminPanel.tsx:5` |
 | `BRUTE-FORCE` | 1 | `src/middleware.ts:5` |
 | `MISSING-RATE-LIMIT` | 1 | `src/middleware.ts:5` |
-
-## Khoảng trống (chưa kiểm được)
-
-- Dependency check skipped (--no-audit): published CVEs in dependencies were not checked.
 
 ---
 
