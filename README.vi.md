@@ -103,7 +103,7 @@ Thanh Tra ship ba bản variant từ một nguồn duy nhất:
 | OpenAI Codex CLI | `skills/codex/` (plugin marketplace) | `codex plugin add thanhtra@thanhtra-local` | Sequential chunking |
 | Google Antigravity | `skills/antigravity/thanhtra/` | `~/.gemini/antigravity/skills/thanhtra` | Sequential chunking |
 
-Cả ba chia sẻ cùng 24 rule, language overlay, chuỗi i18n và format output. Findings identical; chỉ chiến lược thực thi khác. Sequential variant chậm hơn ~3× wall-clock so với parallel mode của Claude Code trên repo lớn, nhưng tạo ra cùng JSON summary và cùng báo cáo Markdown.
+Cả ba chia sẻ cùng 28 rule, language overlay, chuỗi i18n và format output. Findings identical; chỉ chiến lược thực thi khác. Sequential variant chậm hơn ~3× wall-clock so với parallel mode của Claude Code trên repo lớn, nhưng tạo ra cùng JSON summary và cùng báo cáo Markdown.
 
 Người contribute: sửa rule trong `skills/thanhtra/` (folder canonical của Claude), rồi chạy `./scripts/sync-skills.sh` để propagate sang Codex và Antigravity. File platform-specific (`SKILL.md`, `workflows/large-review*.md`) maintain riêng từng platform.
 
@@ -239,7 +239,7 @@ Findings vào evidence dưới key `sast_findings` (engine, rule, file, line, me
 thanhtra scan . --sarif --output thanhtra.sarif    # tự bật --triage; exit 1 nếu triage không chạy được
 ```
 
-24 rule trở thành metadata SARIF `rules[]`; severity map CRITICAL/HIGH → `error`, MEDIUM → `warning`, LOW → `note`. Copy [`examples/github-actions/thanhtra.yml`](examples/github-actions/thanhtra.yml) vào `.github/workflows/` của repo bạn để nối với `codeql-action/upload-sarif` — chạy lúc nào (mỗi PR / push / nightly) là quyền của bạn và quota CI của bạn. Chi tiết trong [docs/vi/usage.md](docs/vi/usage.md).
+28 rule trở thành metadata SARIF `rules[]`; severity map CRITICAL/HIGH → `error`, MEDIUM → `warning`, LOW → `note`. Copy [`examples/github-actions/thanhtra.yml`](examples/github-actions/thanhtra.yml) vào `.github/workflows/` của repo bạn để nối với `codeql-action/upload-sarif` — chạy lúc nào (mỗi PR / push / nightly) là quyền của bạn và quota CI của bạn. Chi tiết trong [docs/vi/usage.md](docs/vi/usage.md).
 
 ### Agent-trust signals (quét repo TRƯỚC khi trust folder)
 
@@ -281,8 +281,12 @@ Repo này tự áp chuẩn đó lên chính mình — xem [SECURITY.md](SECURITY
 | 22 | `PROMPT-INJECTION` | CAO | — |
 | 23 | `EXCEPTION-MISHANDLING` | CAO | — |
 | 24 | `INSECURE-RANDOMNESS` | CAO | — |
+| 25 | `CLIENT-EXPOSED-SECRET` | NGHIÊM TRỌNG | vibe-app (Next.js / Vite / Expo) |
+| 26 | `SUPABASE-RLS` | NGHIÊM TRỌNG | vibe-app (Supabase) |
+| 27 | `ROUTE-MISSING-AUTH` | NGHIÊM TRỌNG | vibe-app (Next.js) |
+| 28 | `AGENT-CONFIG-BACKDOOR` | NGHIÊM TRỌNG | mọi repo |
 
-Danh sách hiện tại có 24 quy tắc và sẽ tiếp tục mở rộng.
+Danh sách hiện tại có 28 quy tắc và sẽ tiếp tục mở rộng. Rule 25–28 là **hồ sơ vibe-app** (v1.5, chưa phát hành): chỉ chạy khi stack dò được cần đến, bằng chứng xác định nằm ở tầng **Chắc chắn**, còn chỗ khớp từ khóa nằm ở phụ lục **Đáng nghi**. Secret còn được quét thêm bằng [gitleaks](https://github.com/gitleaks/gitleaks), thư viện bằng [osv-scanner](https://github.com/google/osv-scanner) nếu máy đã cài. Báo cáo mẫu: [examples/reports/demo-vibe-app.vi.md](examples/reports/demo-vibe-app.vi.md).
 
 ## Tài liệu
 
@@ -311,6 +315,7 @@ Danh sách hiện tại có 24 quy tắc và sẽ tiếp tục mở rộng.
 - v1.2 — Tầng phòng thủ trust: detector `agent_trust_signals` deterministic (Unicode ẩn / config auto-exec / cụm injection — quét repo *trước khi* trust folder), guardrail chống prompt-injection trong skill + triage, SECURITY.md threat model, CI trust gate với baseline marker đã review ✅
 - v1.3 — Gắn nhãn agentic-security (`agent_trust_signals` map sang OWASP Agentic 2026 ASI codes) + mở rộng corpus lên 24 rule: EXCEPTION-MISHANDLING (OWASP 2025 A10 fail-open) và INSECURE-RANDOMNESS (PRNG không mật mã cho token/OTP) ✅
 - v1.4 (hiện tại) — Hỗ trợ OpenAI Codex CLI thật: `skills/codex/` giờ là Codex plugin marketplace (v0.139+), `install.sh` đăng ký qua `codex plugin marketplace add` / `codex plugin add`, skill được model tự gọi (kiểu symlink `~/.agents/skills` + `$thanhtra`/`/skills` cũ chưa từng chạy trên Codex hiện tại). Thêm: unit-test stdlib + guard `validate-version.sh`, `pyproject.toml` để `pipx install` từ tag pin, harness chấm corpus ngoài (`scripts/validate-integration.sh`, Bandit) ✅
+- v1.5 (đang làm, chưa phát hành) — Hồ sơ vibe-app: dò stack để chọn luật; hai tầng Chắc chắn / Đáng nghi (mục tiêu dưới 30 lỗi Chắc chắn mỗi repo); rule 25–28 (CLIENT-EXPOSED-SECRET, SUPABASE-RLS, ROUTE-MISSING-AUTH, AGENT-CONFIG-BACKDOOR) có checker tất định; checker IDOR cho Next.js/Supabase; gộp gitleaks + osv-scanner; `scan --report md`
 
 ## Miễn trừ trách nhiệm
 
@@ -329,3 +334,5 @@ Phát hành theo [MIT License](LICENSE).
 Được xây dựng trên kinh nghiệm bảo mật của [SePay](https://sepay.vn) và [123HOST](https://123host.vn) — hai doanh nghiệp Việt Nam trong lĩnh vực fintech và hosting, vận hành hệ thống production dưới các điều kiện đe doạ thực tế.
 
 © 2026 Bùi Tấn Việt & Phan Quốc Hiên.
+
+Phần thêm trong fork (rule 22–28, overlay Rust/Swift/Shell, CLI Python, checker vibe-app, dò stack và hai tầng Chắc chắn / Đáng nghi) do Nguyễn Hữu Anh viết, cùng giấy phép MIT. [gitleaks](https://github.com/gitleaks/gitleaks) (MIT) và [osv-scanner](https://github.com/google/osv-scanner) (Apache-2.0) là công cụ riêng, Thanh Tra chỉ gọi khi máy đã cài, không đóng gói kèm.

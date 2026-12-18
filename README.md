@@ -103,7 +103,7 @@ Thanh Tra ships three variants from a single source of truth:
 | OpenAI Codex CLI | `skills/codex/` (plugin marketplace) | `codex plugin add thanhtra@thanhtra-local` | Sequential chunking |
 | Google Antigravity | `skills/antigravity/thanhtra/` | `~/.gemini/antigravity/skills/thanhtra` | Sequential chunking |
 
-All three share the same 24 rules, language overlays, i18n strings, and output format. Findings are identical; only execution strategy differs. Sequential variants are ~3× slower wall-clock than Claude Code's parallel mode on large repositories, but produce the same JSON summary and the same Markdown report.
+All three share the same 28 rules, language overlays, i18n strings, and output format. Findings are identical; only execution strategy differs. Sequential variants are ~3× slower wall-clock than Claude Code's parallel mode on large repositories, but produce the same JSON summary and the same Markdown report.
 
 Contributors: edit rules in `skills/thanhtra/` (the canonical Claude folder), then run `./scripts/sync-skills.sh` to propagate to the Codex and Antigravity variants. Platform-specific files (`SKILL.md`, `workflows/large-review*.md`) are hand-maintained.
 
@@ -239,7 +239,7 @@ Findings land in evidence as `sast_findings` (engine, rule, file, line, message)
 thanhtra scan . --sarif --output thanhtra.sarif    # implies --triage; exits 1 if triage can't run
 ```
 
-The 24 rules become SARIF `rules[]` metadata; severity maps CRITICAL/HIGH → `error`, MEDIUM → `warning`, LOW → `note`. Copy [`examples/github-actions/thanhtra.yml`](examples/github-actions/thanhtra.yml) into your repo's `.github/workflows/` to wire it to `codeql-action/upload-sarif` — when it runs (per PR / push / nightly) is your call and your CI quota. Details in [docs/en/usage.md](docs/en/usage.md).
+The 28 rules become SARIF `rules[]` metadata; severity maps CRITICAL/HIGH → `error`, MEDIUM → `warning`, LOW → `note`. Copy [`examples/github-actions/thanhtra.yml`](examples/github-actions/thanhtra.yml) into your repo's `.github/workflows/` to wire it to `codeql-action/upload-sarif` — when it runs (per PR / push / nightly) is your call and your CI quota. Details in [docs/en/usage.md](docs/en/usage.md).
 
 ### Agent-trust signals (scan a repo BEFORE you trust the folder)
 
@@ -281,8 +281,12 @@ This repo holds itself to the same standard — see [SECURITY.md](SECURITY.md) f
 | 22 | `PROMPT-INJECTION` | HIGH | — |
 | 23 | `EXCEPTION-MISHANDLING` | HIGH | — |
 | 24 | `INSECURE-RANDOMNESS` | HIGH | — |
+| 25 | `CLIENT-EXPOSED-SECRET` | CRITICAL | vibe-app (Next.js / Vite / Expo) |
+| 26 | `SUPABASE-RLS` | CRITICAL | vibe-app (Supabase) |
+| 27 | `ROUTE-MISSING-AUTH` | CRITICAL | vibe-app (Next.js) |
+| 28 | `AGENT-CONFIG-BACKDOOR` | CRITICAL | any repo |
 
-The list currently contains 24 rules and will continue to expand.
+The list currently contains 28 rules and will continue to expand. Rules 25–28 form the **vibe-app profile** (v1.5, unreleased): they run only when the detected stack needs them, report deterministic evidence in a **Certain** tier, and push keyword hits to a **Suspect** appendix. Secrets also go through [gitleaks](https://github.com/gitleaks/gitleaks) and dependencies through [osv-scanner](https://github.com/google/osv-scanner) when those are installed. Sample report: [examples/reports/demo-vibe-app.en.md](examples/reports/demo-vibe-app.en.md).
 
 ## Documentation
 
@@ -311,6 +315,7 @@ The list currently contains 24 rules and will continue to expand.
 - v1.2 — Trust defense layer: deterministic `agent_trust_signals` detector (hidden Unicode / auto-exec configs / injection markers — scan a repo *before* trusting the folder), anti-prompt-injection guardrails in skill + triage, SECURITY.md threat model, CI trust gate with reviewed marker baseline ✅
 - v1.3 — Agentic-security labelling (`agent_trust_signals` mapped to OWASP Agentic 2026 ASI codes) + corpus expansion to 24 rules: EXCEPTION-MISHANDLING (OWASP 2025 A10 fail-open) and INSECURE-RANDOMNESS (non-CSPRNG for tokens/OTP) ✅
 - v1.4 (current) — Real OpenAI Codex CLI support: `skills/codex/` is now a Codex plugin marketplace (v0.139+), `install.sh` registers it via `codex plugin marketplace add` / `codex plugin add` and the skill is model-invoked (the old `~/.agents/skills` symlink + `$thanhtra`/`/skills` invocation never worked on current Codex). Also: stdlib unit-test suite + `validate-version.sh` drift guard, `pyproject.toml` for `pipx install` from a pinned tag, and an external-corpus integration harness (`scripts/validate-integration.sh`, Bandit) ✅
+- v1.5 (in progress, unreleased) — Vibe-app profile: stack detection selects rules; Certain / Suspect tiers (Certain target: under 30 per repo); rules 25–28 (CLIENT-EXPOSED-SECRET, SUPABASE-RLS, ROUTE-MISSING-AUTH, AGENT-CONFIG-BACKDOOR) with deterministic checkers; IDOR checker for Next.js/Supabase; gitleaks + osv-scanner integration; `scan --report md`
 
 ## Disclaimer
 
@@ -329,3 +334,5 @@ Released under the [MIT License](LICENSE).
 Built on the security expertise of [SePay](https://sepay.vn) and [123HOST](https://123host.vn) — two Vietnamese fintech and hosting companies that operate production systems under real-world threat conditions.
 
 © 2026 Bùi Tấn Việt & Phan Quốc Hiên.
+
+Fork additions (rules 22–28, the Rust/Swift/Shell overlays, the Python CLI, the vibe-app checkers, stack detection and Certain/Suspect tiers) are by Nguyễn Hữu Anh, under the same MIT License. [gitleaks](https://github.com/gitleaks/gitleaks) (MIT) and [osv-scanner](https://github.com/google/osv-scanner) (Apache-2.0) are separate tools that Thanh Tra calls when they are installed; they are not bundled.

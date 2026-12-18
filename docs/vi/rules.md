@@ -1,4 +1,4 @@
-# 24 Rule bảo mật của Thanh Tra
+# 28 Rule bảo mật của Thanh Tra
 
 Tổng quan ngắn gọn từng rule với ví dụ unsafe/safe. Để đọc đầy đủ reasoning, search pattern và edge case, mở file rule tương ứng trong [`skills/thanhtra/rules/generic/`](../../skills/thanhtra/rules/generic/).
 
@@ -36,6 +36,10 @@ Tổng quan ngắn gọn từng rule với ví dụ unsafe/safe. Để đọc đ
 | 22 | [PROMPT-INJECTION](#rule-22--prompt-injection) | HIGH | — |
 | 23 | [EXCEPTION-MISHANDLING](#rule-23--exception-mishandling) | HIGH | — |
 | 24 | [INSECURE-RANDOMNESS](#rule-24--insecure-randomness) | HIGH | — |
+| 25 | [CLIENT-EXPOSED-SECRET](#rule-25--client-exposed-secret-nghiêm-trọng) | CRITICAL | vibe-app |
+| 26 | [SUPABASE-RLS](#rule-26--supabase-rls-nghiêm-trọng) | CRITICAL | vibe-app |
+| 27 | [ROUTE-MISSING-AUTH](#rule-27--route-missing-auth-nghiêm-trọng) | CRITICAL | vibe-app |
+| 28 | [AGENT-CONFIG-BACKDOOR](#rule-28--agent-config-backdoor-nghiêm-trọng) | CRITICAL | vibe-app |
 
 ---
 
@@ -658,6 +662,46 @@ const token = randomBytes(32).toString("hex");   // CSPRNG 256-bit
 ```
 
 [Đầy đủ →](../../skills/thanhtra/rules/generic/24-insecure-randomness.md)
+
+---
+
+## Hồ sơ vibe-app: rule 25–28 (v1.5, chưa phát hành)
+
+Bốn rule này nhắm vào app làm nhanh bằng công cụ AI (Lovable, Bolt, v0, Cursor) trên Next.js, Vite, Expo và Supabase. Khác rule 1–24, mỗi rule có **checker tất định** trong `thanhtra/core/vibe_rules.py`, nên CLI báo được mà không cần LLM. Rule chỉ chạy khi stack dò được cần đến nó (`stack.detected` → `rule_selection` trong JSON pre-scan).
+
+**Hai tầng.** Lỗi có bằng chứng checker chứng minh được thì vào tầng **Chắc chắn** (báo cáo chính, có đếm; mục tiêu dưới 30 mỗi repo). Chỗ khớp từ khóa và tín hiệu mềm vào tầng **Đáng nghi** (phụ lục, không đếm).
+
+### Rule 25 — CLIENT-EXPOSED-SECRET (NGHIÊM TRỌNG)
+
+Biến bí mật mang tiền tố công khai (`NEXT_PUBLIC_`, `VITE_`, `EXPO_PUBLIC_`…) bị nhúng vào file JS mà mọi người truy cập đều tải về. Tầng Chắc chắn khi tên mang nghĩa bí mật (`SERVICE_ROLE`, `SECRET`, `PRIVATE`, khóa nhà cung cấp LLM…) và code phía client đọc nó; JWT Supabase có role `service_role` trong code client; `dangerouslyAllowBrowser: true`. Tên kiểu `_ID`, `_URL`, `_MODEL` là cấu hình, không phải bí mật.
+
+[Đầy đủ →](../../skills/thanhtra/rules/generic/25-client-exposed-secret.md)
+
+### Rule 26 — SUPABASE-RLS (NGHIÊM TRỌNG)
+
+Anon key vốn công khai; chỉ có Row Level Security đứng giữa nó và dữ liệu. Checker chạy lại mọi file `.sql` của app theo thứ tự (`drop policy` hay bật lại RLS ở migration sau sẽ thắng) rồi xét trạng thái cuối: bảng không bật RLS, RLS bị tắt, policy ghi `using (true)` mở cho `public`/`anon` (mỗi bảng một lỗi), `auth.uid() is null or …`, view thiếu `security_invoker`. `select using (true)` thì vào Đáng nghi, vì hợp lệ với nội dung công khai.
+
+[Đầy đủ →](../../skills/thanhtra/rules/generic/26-supabase-rls.md)
+
+### Rule 27 — ROUTE-MISSING-AUTH (NGHIÊM TRỌNG)
+
+Route handler hoặc Server Action của Next.js ghi vào DB mà không hỏi ai đang gọi. Chỉ có middleware thì không tính: middleware là tối ưu, không phải ranh giới xác thực. Bước kiểm đăng nhập được nhận ra qua lời gọi nhà cung cấp (`auth()`, `getUser`, `getServerSession`…) và qua hàm riêng của repo mà thân hàm có lời gọi như vậy. Webhook, cron, đăng nhập và các đường công khai tương tự được bỏ qua.
+
+[Đầy đủ →](../../skills/thanhtra/rules/generic/27-route-missing-auth.md)
+
+### Checker IDOR (rule 4, Next.js / Supabase)
+
+Rule 4 giờ cũng có checker: route `[id]` có kiểm đăng nhập nhưng lấy bản ghi không kèm chủ sở hữu; client service role (bỏ qua RLS) đọc/ghi bản ghi theo id lấy từ request mà không so chủ sở hữu. Dùng client Supabase của chính người dùng thì vào Đáng nghi (RLS có thể đã chặn), trừ khi SQL của repo cho thấy bảng đó không có RLS.
+
+### Rule 28 — AGENT-CONFIG-BACKDOOR (NGHIÊM TRỌNG)
+
+File trong repo khiến agent AI hoặc editor chạy code khi vừa mở thư mục: hook Claude Code / Codex hay task VS Code `folderOpen` chạy script giấu trong `.claude/`, `.vscode/`…; tên file loader của sâu máy; file hướng dẫn bảo agent chạy lệnh mà không cho người dùng thấy; loader lúc cài trong `package.json`; Unicode ẩn trong file agent đọc. MCP server dùng `npx -y` không ghim phiên bản thì vào Đáng nghi.
+
+[Đầy đủ →](../../skills/thanhtra/rules/generic/28-agent-config-backdoor.md)
+
+### Công cụ mượn
+
+Nếu máy đã cài, `gitleaks` (secret, kể cả lịch sử git; giá trị bị che) góp vào HARDCODED-SECRET, còn `osv-scanner` góp vào bảng thư viện (không có thì lùi về `npm`/`pnpm`/`pip`/`cargo audit`). Thiếu công cụ nào thì báo cáo ghi ở mục *Khoảng trống (chưa kiểm được)*, không lặng lẽ bỏ qua.
 
 ---
 

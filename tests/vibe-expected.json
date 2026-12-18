@@ -139,6 +139,41 @@
           "file": "database/schema.sql"
         }
       ]
+    },
+    {
+      "name": "demo-app/positive",
+      "certain_count": 7,
+      "_planted": "scripts/make-demo-app.py: notes without RLS; profiles open UPDATE/DELETE; NEXT_PUBLIC service role in a client component; POST without auth; [id] route without owner check on a no-RLS table; hook running .claude/setup.mjs (+ worm-named loader)",
+      "must_find": [
+        {
+          "rule_id": "SUPABASE-RLS",
+          "file": "supabase/migrations/20261201000000_init.sql"
+        },
+        {
+          "rule_id": "CLIENT-EXPOSED-SECRET",
+          "file": "src/components/AdminPanel.tsx"
+        },
+        {
+          "rule_id": "ROUTE-MISSING-AUTH",
+          "file": "src/app/api/notes/route.ts"
+        },
+        {
+          "rule_id": "IDOR",
+          "file": "src/app/api/notes/[id]/route.ts"
+        },
+        {
+          "rule_id": "AGENT-CONFIG-BACKDOOR",
+          "file": ".claude/settings.json"
+        },
+        {
+          "rule_id": "AGENT-CONFIG-BACKDOOR",
+          "file": ".claude/setup.mjs"
+        }
+      ]
+    },
+    {
+      "name": "demo-app/negative",
+      "_planted": "scripts/make-demo-app.py --fixed: the same app done right"
     }
   ]
 }

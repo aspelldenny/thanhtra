@@ -225,13 +225,11 @@ def _policy_name(raw: str) -> str:
     return raw.strip().strip('"').lower()
 
 
-@register("SUPABASE-RLS")
-def check_supabase_rls(root: Path, files: list[str], ctx: dict) -> list[dict]:
-    """Replay the migrations in order and judge the FINAL state.
+def _replay_sql(root: Path, files: list[str]) -> dict:
+    """Replay every app .sql file in order; return the FINAL schema state.
 
-    A policy created in one migration and dropped in a later one is not a
-    finding; RLS disabled then re-enabled is not a finding. Open write policies
-    are grouped one finding per table so a wide-open schema stays readable.
+    A policy created in one migration and dropped in a later one is gone; RLS
+    disabled then re-enabled is on.
     """
     sql_files = _sql_files(files)
     events: list[tuple[int, int, str, re.Match, str, str]] = []
@@ -287,7 +285,22 @@ def check_supabase_rls(root: Path, files: list[str], ctx: dict) -> list[dict]:
             key = _norm_table(m.group(1))
             if key in views:
                 views[key]["safe"] = True
+    return {"created": created, "rls": rls, "policies": policies, "views": views}
 
+
+def unprotected_tables(root: Path, files: list[str]) -> set[str]:
+    """Bare names of tables the repo creates with RLS missing or switched off."""
+    state = _replay_sql(root, files)
+    return {table for (schema, table) in state["created"]
+            if schema not in PRIVATE_SCHEMAS and not (state["rls"].get((schema, table)) or (False,))[0]}
+
+
+@register("SUPABASE-RLS")
+def check_supabase_rls(root: Path, files: list[str], ctx: dict) -> list[dict]:
+    """Judge the final schema state. Open write policies are grouped one finding
+    per table so a wide-open schema stays readable."""
+    state = _replay_sql(root, files)
+    created, rls, policies, views = state["created"], state["rls"], state["policies"], state["views"]
     out: list[dict] = []
     for key, (rel, line) in sorted(created.items()):
         schema, table = key
@@ -534,6 +547,7 @@ REQUEST_INPUT_RE = re.compile(r"\b(req|request)\.(json|formData)\s*\(|searchPara
 @register("IDOR")
 def check_idor(root: Path, files: list[str], ctx: dict) -> list[dict]:
     helpers = _auth_helpers(root, files)
+    unprotected = unprotected_tables(root, files)
     out: list[dict] = []
     for rel, text, is_route in _routes(root, files):
         if not is_route or not ID_PARAM_RE.search(rel):
@@ -551,7 +565,13 @@ def check_idor(root: Path, files: list[str], ctx: dict) -> list[dict]:
             "Add the owner to the query (`where: { id, userId: session.user.id }` / `.eq('user_id', user.id)`) "
             "or compare the owner after loading and return 404.",
         )
+        table_m = re.search(r"\.from\(\s*['\"](\w+)['\"]\s*\)[^;]*$", text[:m.end()], re.S) if is_supabase else None
         if is_supabase and not SERVICE_CLIENT_RE.search(text):
+            if table_m and table_m.group(1).lower() in unprotected:
+                # The repo's own SQL shows no RLS on this table: nothing else checks the owner.
+                f["title"] += f" (and `{table_m.group(1)}` has no Row Level Security in the repo's SQL)"
+                out.append(f)
+                continue
             # With the user's own Supabase client, RLS may be what enforces ownership.
             f["title"] += " (RLS may protect this if the table has an owner policy)"
             out.append(suspect(f))

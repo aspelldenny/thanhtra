@@ -1,4 +1,4 @@
-# The 24 Thanh Tra Security Rules
+# The 28 Thanh Tra Security Rules
 
 Compact overview of each rule with unsafe/safe examples. For the full reasoning, search patterns, and edge cases, open the corresponding rule file under [`skills/thanhtra/rules/generic/`](../../skills/thanhtra/rules/generic/).
 
@@ -36,6 +36,10 @@ Compact overview of each rule with unsafe/safe examples. For the full reasoning,
 | 22 | [PROMPT-INJECTION](#rule-22--prompt-injection) | HIGH | — |
 | 23 | [EXCEPTION-MISHANDLING](#rule-23--exception-mishandling) | HIGH | — |
 | 24 | [INSECURE-RANDOMNESS](#rule-24--insecure-randomness) | HIGH | — |
+| 25 | [CLIENT-EXPOSED-SECRET](#rule-25--client-exposed-secret-critical) | CRITICAL | vibe-app |
+| 26 | [SUPABASE-RLS](#rule-26--supabase-rls-critical) | CRITICAL | vibe-app |
+| 27 | [ROUTE-MISSING-AUTH](#rule-27--route-missing-auth-critical) | CRITICAL | vibe-app |
+| 28 | [AGENT-CONFIG-BACKDOOR](#rule-28--agent-config-backdoor-critical) | CRITICAL | vibe-app |
 
 ---
 
@@ -658,6 +662,46 @@ const token = randomBytes(32).toString("hex");   // 256-bit CSPRNG
 ```
 
 [Full reasoning →](../../skills/thanhtra/rules/generic/24-insecure-randomness.md)
+
+---
+
+## Vibe-app profile: rules 25–28 (v1.5, unreleased)
+
+These rules target apps built fast with AI tools (Lovable, Bolt, v0, Cursor) on Next.js, Vite, Expo and Supabase. Unlike rules 1–24, each one has a **deterministic checker** in `thanhtra/core/vibe_rules.py`, so the CLI reports them without an LLM. They run only when the detected stack needs them (`stack.detected` → `rule_selection` in the pre-scan JSON).
+
+**Two tiers.** A finding with evidence a checker can prove lands in **Certain** (main report, counted; target: under 30 per repo). Keyword hotspots and soft signals land in **Suspect** (appendix, not counted).
+
+### Rule 25 — CLIENT-EXPOSED-SECRET (CRITICAL)
+
+A secret behind a public env prefix (`NEXT_PUBLIC_`, `VITE_`, `EXPO_PUBLIC_`…) is inlined into the JavaScript every visitor downloads. Certain when the name is secret by meaning (`SERVICE_ROLE`, `SECRET`, `PRIVATE`, an LLM provider key…) and client code reads it; a Supabase JWT whose role is `service_role` in client code; `dangerouslyAllowBrowser: true`. Names like `_ID`, `_URL`, `_MODEL` are configuration, not secrets.
+
+[Full reasoning →](../../skills/thanhtra/rules/generic/25-client-exposed-secret.md)
+
+### Rule 26 — SUPABASE-RLS (CRITICAL)
+
+The anon key is public by design; Row Level Security is the only thing between it and the data. The checker replays every app `.sql` file in order (later `drop policy` / re-enable wins) and reports the final state: table without RLS, RLS switched off, write policy `using (true)` open to `public`/`anon` (one finding per table), `auth.uid() is null or …`, view without `security_invoker`. Open `select using (true)` is Suspect: fine for public content.
+
+[Full reasoning →](../../skills/thanhtra/rules/generic/26-supabase-rls.md)
+
+### Rule 27 — ROUTE-MISSING-AUTH (CRITICAL)
+
+A Next.js route handler or Server Action that writes to the database without asking who is calling. Middleware alone does not count: it is an optimisation, not an auth boundary. Auth is recognised from provider calls (`auth()`, `getUser`, `getServerSession`…) and from the repo's own helpers whose body makes such a call. Webhooks, cron, login and similar public paths are skipped.
+
+[Full reasoning →](../../skills/thanhtra/rules/generic/27-route-missing-auth.md)
+
+### IDOR checker (rule 4, Next.js / Supabase)
+
+Rule 4 now has a checker too: a `[id]` route that checks login but loads the row without its owner; a service-role client (bypasses RLS) that reads or writes a row by an id from the request with no ownership comparison. With the user's own Supabase client it is Suspect (RLS may enforce ownership), unless the repo's SQL shows that table has no RLS.
+
+### Rule 28 — AGENT-CONFIG-BACKDOOR (CRITICAL)
+
+Repo files that make an AI agent or editor run code when the folder is opened: Claude Code / Codex hooks or VS Code `folderOpen` tasks that run a script hidden in `.claude/`, `.vscode/`…; worm-loader file names; instruction files that ask the agent to run something without showing it; install-time loaders in `package.json`; hidden Unicode in files an agent reads. Unpinned `npx -y` MCP servers are Suspect.
+
+[Full reasoning →](../../skills/thanhtra/rules/generic/28-agent-config-backdoor.md)
+
+### Borrowed tools
+
+When installed, `gitleaks` (secrets, including git history; values redacted) feeds HARDCODED-SECRET, and `osv-scanner` feeds the dependency table (falls back to `npm`/`pnpm`/`pip`/`cargo audit`). A missing tool is listed under *Gaps* in the report, never silently skipped.
 
 ---
 

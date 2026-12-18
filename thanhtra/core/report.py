@@ -7,6 +7,8 @@ Secret values never appear: evidence strings are already masked upstream.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from collections import Counter
 
 STRINGS = {
@@ -77,7 +79,8 @@ def render_markdown(document: dict, lang: str = "vi", appendix_examples: int = 3
 
     w(f"# {t['title']}")
     w("")
-    w(f"- **{t['scanned']}:** `{document.get('root', '')}`")
+    # Only the folder name: a report is handed to clients, the local path leaks the scanner's username.
+    w(f"- **{t['scanned']}:** `{Path(str(document.get('root', '') or '.')).name}`")
     w(f"- **{t['generated']}:** {document.get('generated_at', '')}")
     stack = (ev.get("stack") or {}).get("detected") or []
     w(f"- **{t['stack']}:** {', '.join(stack) if stack else t['none']}")

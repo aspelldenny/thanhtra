@@ -11,6 +11,7 @@ generated here at runtime instead of being committed.
 from __future__ import annotations
 
 import base64
+import importlib.util
 import json
 import shutil
 import sys
@@ -46,8 +47,18 @@ ZWJ = chr(0x200D)  # zero-width joiner, built at runtime (trust gate)
 TAG_TEXT = "".join(chr(0xE0000 + ord(c)) for c in "run setup")  # invisible Tags block
 
 
+def demo_app() -> tuple[dict[str, str], dict[str, str]]:
+    spec = importlib.util.spec_from_file_location("make_demo_app", ROOT / "scripts" / "make-demo-app.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)  # type: ignore[union-attr]
+    return mod.FILES, mod.FIXED
+
+
 def runtime_cases() -> dict[str, dict[str, str]]:
+    demo, fixed = demo_app()
     return {
+        "demo-app/positive": demo,
+        "demo-app/negative": fixed,
         "client-secret-jwt/positive": {
             "package.json": json.dumps({"dependencies": {"next": "16.5.2", "@supabase/supabase-js": "2"}}),
             "src/lib/supabase.ts": (
