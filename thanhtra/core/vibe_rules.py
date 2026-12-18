@@ -221,6 +221,14 @@ VIEW_INVOKER_RE = re.compile(
     rf"\balter\s+view\s+(?:if\s+exists\s+)?({QNAME})\s+set\s*\([^)]*security_invoker\s*=\s*(?:true|on)", re.I)
 
 
+# Predicates that only ask "is someone logged in?", i.e. `true` for every authenticated user.
+LOGGED_IN_ONLY_RE = re.compile(
+    r"\b(?:using|with\s+check)\s*\(\s*\(?\s*(?:\(\s*select\s+)?auth\s*\.\s*uid\s*\(\s*\)\s*\)?\s*is\s+not\s+null\s*\)?\s*\)"
+    r"|\b(?:using|with\s+check)\s*\(\s*\(?\s*(?:\(\s*select\s+)?auth\s*\.\s*role\s*\(\s*\)\s*\)?\s*=\s*'authenticated'\s*\)?\s*\)",
+    re.I)
+OWNER_COLUMN_RE = re.compile(r"\b(user_id|owner_id|account_id|profile_id|author_id|created_by|member_id|customer_id)\b\s+\w", re.I)
+
+
 def _policy_name(raw: str) -> str:
     return raw.strip().strip('"').lower()
 
@@ -243,13 +251,17 @@ def _replay_sql(root: Path, files: list[str]) -> dict:
     events.sort(key=lambda e: (e[0], e[1]))
 
     created: dict[tuple[str, str], tuple[str, int]] = {}
+    columns: dict[tuple[str, str], str] = {}
     rls: dict[tuple[str, str], tuple[bool, str, int, str]] = {}
     policies: dict[tuple[str, str, str], dict] = {}
     views: dict[tuple[str, str], dict] = {}
     for _idx, _pos, kind, m, rel, text in events:
         line = line_of(text, m.start())
         if kind == "create":
-            created.setdefault(_norm_table(m.group(1)), (rel, line))
+            key = _norm_table(m.group(1))
+            created.setdefault(key, (rel, line))
+            end = text.find(";", m.end())
+            columns[key] = columns.get(key, "") + text[m.end(): end if end != -1 else len(text)]
         elif kind == "drop_table":
             key = _norm_table(m.group(1))
             created.pop(key, None)
@@ -285,7 +297,7 @@ def _replay_sql(root: Path, files: list[str]) -> dict:
             key = _norm_table(m.group(1))
             if key in views:
                 views[key]["safe"] = True
-    return {"created": created, "rls": rls, "policies": policies, "views": views}
+    return {"created": created, "rls": rls, "policies": policies, "views": views, "columns": columns}
 
 
 def unprotected_tables(root: Path, files: list[str]) -> set[str]:
@@ -301,6 +313,7 @@ def check_supabase_rls(root: Path, files: list[str], ctx: dict) -> list[dict]:
     per table so a wide-open schema stays readable."""
     state = _replay_sql(root, files)
     created, rls, policies, views = state["created"], state["rls"], state["policies"], state["views"]
+    columns = state["columns"]
     out: list[dict] = []
     for key, (rel, line) in sorted(created.items()):
         schema, table = key
@@ -327,6 +340,7 @@ def check_supabase_rls(root: Path, files: list[str], ctx: dict) -> list[dict]:
             ))
 
     open_writes: dict[tuple[str, str], list[dict]] = {}
+    per_user: dict[tuple[str, str], list[tuple[dict, str, str]]] = {}
     open_reads: dict[tuple[str, str], dict] = {}
     for (schema, table, _name), pol in sorted(policies.items(), key=lambda kv: (kv[1]["rel"], kv[1]["line"])):
         if schema in PRIVATE_SCHEMAS:
@@ -342,7 +356,16 @@ def check_supabase_rls(root: Path, files: list[str], ctx: dict) -> list[dict]:
             ))
             continue
         always_true = re.search(r"\b(using|with\s+check)\s*\(\s*true\s*\)", body, re.I)
-        if not (always_true and open_to_anon):
+        logged_in_only = LOGGED_IN_ONLY_RE.search(body)
+        if not (always_true or logged_in_only):
+            continue
+        owner_col = OWNER_COLUMN_RE.search(columns.get((schema, table), ""))
+        if owner_col and (open_to_anon or "authenticated" in pol["roles"]):
+            # A per-user table (it has an owner column) that every caller can see or change in full.
+            verb = "read" if pol["cmd"] == "select" else pol["cmd"].upper()
+            per_user.setdefault((schema, table), []).append((pol, verb, owner_col.group(1)))
+            continue
+        if not open_to_anon or not always_true:
             continue
         if pol["cmd"] == "select":
             open_reads.setdefault((schema, table), pol)
@@ -359,6 +382,18 @@ def check_supabase_rls(root: Path, files: list[str], ctx: dict) -> list[dict]:
             first["snippet"] + (f"  (+{len(pols) - 1} more open policies on this table)" if len(pols) > 1 else ""),
             "Restrict to `to authenticated` and replace `true` with an ownership check such as "
             "`(select auth.uid()) = user_id`.",
+        ))
+    for (schema, table), items in sorted(per_user.items()):
+        pol, _verb, col = items[0]
+        verbs = sorted({v for _p, v, _c in items})
+        roles = sorted(set().union(*(p["roles"] for p, _v, _c in items)))
+        writes = [v for v in verbs if v != "read"]
+        out.append(finding(
+            "SUPABASE-RLS", "CRITICAL" if writes or {"public", "anon"} & set(roles) else "HIGH", pol["rel"], pol["line"],
+            f"`{schema}.{table}` belongs to individual users (column `{col}`), but a policy that only checks `true` or login lets every "
+            f"{'caller' if {'public', 'anon'} & set(roles) else 'logged-in user'} {'/'.join(verbs)} all rows",
+            pol["snippet"] + (f"  (+{len(items) - 1} more)" if len(items) > 1 else ""),
+            f"Replace `true` with `(select auth.uid()) = {col}` (and `to authenticated`).",
         ))
     for (schema, table), pol in sorted(open_reads.items()):
         if (schema, table) in open_writes:
@@ -531,7 +566,32 @@ BY_ID_RE = re.compile(
     r"\bprisma\.(\w+)\.(findUnique|findFirst|findUniqueOrThrow|findFirstOrThrow|update|delete)\s*\(\s*\{\s*where\s*:\s*\{\s*id\s*[:,}]"
     r"|\.eq\(\s*['\"]id['\"]\s*,"
 )
-SERVICE_CLIENT_RE = re.compile(r"SERVICE_ROLE|service_role|supabaseAdmin|createAdminClient|adminClient")
+SERVICE_CLIENT_RE = re.compile(
+    r"SERVICE_ROLE|service_role|supabaseAdmin|adminClient|serviceClient|"
+    r"\b\w*(?:Admin|Service|ServiceRole)(?:Client|Supabase)\w*\s*\(")
+
+
+def _service_helpers(root: Path, files: list[str]) -> set[str]:
+    """Exported functions whose own body builds a service-role client."""
+    names: set[str] = set()
+    for rel in files:
+        if not rel.endswith(JS_SUFFIXES) or not is_app_path(rel):
+            continue
+        text = read_text(root / rel)
+        if not text or "SERVICE_ROLE" not in text.upper():
+            continue
+        starts = list(re.finditer(r"export\s+(?:async\s+)?function\s+(\w+)|export\s+const\s+(\w+)\s*=", text))
+        for i, m in enumerate(starts):
+            end = starts[i + 1].start() if i + 1 < len(starts) else len(text)
+            if re.search(r"SERVICE_ROLE", text[m.end():end], re.I):
+                names.add(m.group(1) or m.group(2))
+    return names
+
+
+def _uses_service(text: str, helpers: set[str]) -> bool:
+    if SERVICE_CLIENT_RE.search(text):
+        return True
+    return any(re.search(rf"\b{re.escape(n)}\s*\(", text) for n in helpers)
 _OWNER = r"(?:user_?id|userId|owner_?id|ownerId|author_?id|authorId|created_?by|createdBy|account_?id|accountId|" \
          r"profile_?id|profileId|tenant_?id|tenantId|org_?id|orgId)"
 # An actual ownership CHECK, not just the word: a filter on the owner column or a comparison.
@@ -547,6 +607,7 @@ REQUEST_INPUT_RE = re.compile(r"\b(req|request)\.(json|formData)\s*\(|searchPara
 @register("IDOR")
 def check_idor(root: Path, files: list[str], ctx: dict) -> list[dict]:
     helpers = _auth_helpers(root, files)
+    service = _service_helpers(root, files)
     unprotected = unprotected_tables(root, files)
     out: list[dict] = []
     for rel, text, is_route in _routes(root, files):
@@ -566,7 +627,7 @@ def check_idor(root: Path, files: list[str], ctx: dict) -> list[dict]:
             "or compare the owner after loading and return 404.",
         )
         table_m = re.search(r"\.from\(\s*['\"](\w+)['\"]\s*\)[^;]*$", text[:m.end()], re.S) if is_supabase else None
-        if is_supabase and not SERVICE_CLIENT_RE.search(text):
+        if is_supabase and not _uses_service(text, service):
             if table_m and table_m.group(1).lower() in unprotected:
                 # The repo's own SQL shows no RLS on this table: nothing else checks the owner.
                 f["title"] += f" (and `{table_m.group(1)}` has no Row Level Security in the repo's SQL)"
@@ -580,7 +641,7 @@ def check_idor(root: Path, files: list[str], ctx: dict) -> list[dict]:
     # Service-role client (bypasses RLS) + a row picked by an id the caller sent in the body.
     flagged = {f["path"] for f in out}
     for rel, text, _is_route in _routes(root, files):
-        if rel in flagged or not SERVICE_CLIENT_RE.search(text) or not REQUEST_INPUT_RE.search(text):
+        if rel in flagged or not _uses_service(text, service) or not REQUEST_INPUT_RE.search(text):
             continue
         if not _has_auth(text, helpers) or OWNER_CHECK_RE.search(text):
             continue
@@ -596,6 +657,71 @@ def check_idor(root: Path, files: list[str], ctx: dict) -> list[dict]:
             "Add `.eq('user_id', user.id)` to the query, or load the row first and return 404 when its owner is not "
             "the caller. Use the user's own Supabase client where RLS can enforce this.",
         ))
+        flagged.add(rel)
+    # Server Action that checks the session, then writes with a privileged client using an owner id
+    # the CALLER passed in (anyone can call a Server Action with any arguments).
+    for rel, text, is_route in _routes(root, files):
+        if is_route or rel in flagged or not _uses_service(text, service) or not _has_auth(text, helpers):
+            continue
+        for fm in re.finditer(r"export\s+async\s+function\s+(\w+)\s*\(([^)]*)\)", text):
+            pm = re.search(r"\b(userId|user_id|ownerId|owner_id|accountId|account_id|profileId|profile_id)\b", fm.group(2))
+            if not pm:
+                continue
+            param = pm.group(1)
+            body_end = text.find("\nexport ", fm.end())
+            body = text[fm.end(): body_end if body_end != -1 else len(text)]
+            use = re.search(rf"\b{_OWNER}\s*:\s*{param}\b|\.(?:eq|match)\(\s*['\"]{_OWNER}['\"]\s*,\s*{param}\b", body)
+            if not use:
+                continue
+            ln = line_of(text, fm.end() + use.start())
+            out.append(finding(
+                "IDOR", "HIGH", rel, ln,
+                f"Server Action `{fm.group(1)}` checks a session, then writes with a privileged client using the "
+                f"`{param}` the caller passed in: any logged-in user can act on another account",
+                text.splitlines()[ln - 1].strip()[:200],
+                f"Drop the `{param}` parameter and use the id of the user from the session.",
+            ))
+            break
+    return out
+
+
+# --------------------------------------------------------------------------
+# 01 HARDCODED-SECRET: provider-format keys (works without gitleaks; gitleaks
+# classifies several of these as a generic heuristic only)
+# --------------------------------------------------------------------------
+
+PROVIDER_KEY_RE = re.compile(
+    r"(sk-or-v1-[0-9a-f]{48,}|sk-ant-(?:api|admin)\d{2}-[\w-]{60,}|sk-proj-[\w-]{40,}|"
+    r"sk_live_[0-9A-Za-z]{20,}|rk_live_[0-9A-Za-z]{20,}|gsk_[0-9A-Za-z]{40,}|xai-[0-9A-Za-z]{60,}|"
+    r"SG\.[\w-]{20,}\.[\w-]{30,}|github_pat_\w{60,}|ghp_[0-9A-Za-z]{36}|AKIA[0-9A-Z]{16})"
+)
+PLACEHOLDER_RE = re.compile(r"x{6,}|X{6,}|your|example|placeholder|dummy|changeme|0{12,}|1234567890", re.I)
+SECRET_SCAN_SUFFIXES = (".env", ".example", ".toml", ".json", ".yaml", ".yml", ".ts", ".tsx", ".js", ".jsx",
+                        ".mjs", ".cjs", ".py", ".rb", ".go", ".php", ".rs", ".swift", ".kt", ".java", ".sh", ".ini", ".cfg")
+
+
+@register("HARDCODED-SECRET")
+def check_provider_keys(root: Path, files: list[str], ctx: dict) -> list[dict]:
+    out: list[dict] = []
+    for rel in files:
+        name = Path(rel).name
+        if not (name.startswith(".env") or rel.endswith(SECRET_SCAN_SUFFIXES)) or not is_app_path(rel):
+            continue
+        text = read_text(root / rel)
+        if not text:
+            continue
+        for m in PROVIDER_KEY_RE.finditer(text):
+            value = m.group(1)
+            if PLACEHOLDER_RE.search(value):
+                continue
+            ln = line_of(text, m.start())
+            out.append(finding(
+                "HARDCODED-SECRET", "CRITICAL", rel, ln,
+                f"Provider credential committed in `{name}` (format `{value[:7]}…`)",
+                f"{value[:7]}…{'*' * 8} (value hidden)",
+                "Rotate the key at the provider first, then load it from a secret store or server-side environment. "
+                "Example files must hold placeholders, never a working key.",
+            ))
     return out
 
 

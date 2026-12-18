@@ -987,7 +987,8 @@ def build_evidence(
     )
     if gitleaks:
         leaks, leak_gaps = _load_sibling("external").run_gitleaks(root, is_git)
-        checked += leaks
+        own = {(f["path"], f["line"]) for f in checked if f["rule_id"] == "HARDCODED-SECRET"}
+        checked += [f for f in leaks if (f["path"], f["line"]) not in own]
         tool_gaps += leak_gaps
     else:
         tool_gaps.append("gitleaks skipped (--no-gitleaks): secrets in git history were not checked.")

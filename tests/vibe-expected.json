@@ -174,6 +174,55 @@
     {
       "name": "demo-app/negative",
       "_planted": "scripts/make-demo-app.py --fixed: the same app done right"
+    },
+    {
+      "name": "rls-per-user/positive",
+      "certain_count": 1,
+      "_planted": "per-user table (user_id) with select using (auth.uid() is not null)",
+      "must_find": [
+        {
+          "rule_id": "SUPABASE-RLS",
+          "file": "supabase/migrations/20261201000000_prefs.sql"
+        }
+      ]
+    },
+    {
+      "name": "rls-per-user/negative",
+      "_planted": "owner-scoped policy; public catalogue without owner column readable by anyone"
+    },
+    {
+      "name": "idor-action/positive",
+      "certain_count": 1,
+      "_planted": "Server Action takes userId from the caller, writes with a service-role helper",
+      "must_find": [
+        {
+          "rule_id": "IDOR",
+          "file": "src/app/actions/theme.ts"
+        }
+      ]
+    },
+    {
+      "name": "idor-action/negative",
+      "_planted": "same action using the session user's id"
+    },
+    {
+      "name": "provider-key/positive",
+      "certain_count": 2,
+      "_planted": "OpenRouter-format key in .env.local.example; SendGrid-format key in config.toml (runtime-built)",
+      "must_find": [
+        {
+          "rule_id": "HARDCODED-SECRET",
+          "file": ".env.local.example"
+        },
+        {
+          "rule_id": "HARDCODED-SECRET",
+          "file": "supabase/config.toml"
+        }
+      ]
+    },
+    {
+      "name": "provider-key/negative",
+      "_planted": "placeholders only"
     }
   ]
 }

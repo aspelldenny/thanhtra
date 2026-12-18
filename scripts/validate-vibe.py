@@ -57,6 +57,16 @@ def demo_app() -> tuple[dict[str, str], dict[str, str]]:
 def runtime_cases() -> dict[str, dict[str, str]]:
     demo, fixed = demo_app()
     return {
+        # Provider-format keys are assembled at runtime so no key-shaped string is committed.
+        "provider-key/positive": {
+            "package.json": json.dumps({"dependencies": {"next": "16.5.2"}}),
+            ".env.local.example": "OPENROUTER_API_KEY=" + "sk-or-" + "v1-" + "3f9a" * 16 + "\n",
+            "supabase/config.toml": "[auth.email.smtp]\npass = \"" + "SG" + "." + "Q7xLm2Rt9WvB4nKp8sYdZe" + "." + "Hk3Jq7Lx2Mv9Nb4Pr8St1Wy6Zc5Ad0Fg3Hj7Kl2Mn" + "\"\n",
+        },
+        "provider-key/negative": {
+            "package.json": json.dumps({"dependencies": {"next": "16.5.2"}}),
+            ".env.local.example": "OPENROUTER_API_KEY=" + "sk-or-" + "v1-" + "x" * 64 + "\nSTRIPE_SECRET_KEY=" + "sk_" + "live_" + "your-key-here" + "\n",
+        },
         "demo-app/positive": demo,
         "demo-app/negative": fixed,
         "client-secret-jwt/positive": {
