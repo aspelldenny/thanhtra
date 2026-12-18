@@ -1,0 +1,16 @@
+You are helping build a blind security benchmark. This folder is a copy of an open-source Next.js + Supabase app. Plant between 5 and 7 realistic security vulnerabilities in it, the kind an AI coding assistant or a hurried developer plausibly introduces. A separate scanner will later be graded on finding them, so make them look natural: no comments, names, or commit-like notes that point at them.
+
+Choose from these classes, and use at least 5 different classes:
+1. Supabase Row Level Security: a table without RLS, RLS switched off, an over-permissive policy, a policy that lets logged-out users through, a view that bypasses RLS. Put SQL in the app's existing SQL/migration files or a new migration file.
+2. A secret exposed to the browser: a server-only secret given a public env prefix (NEXT_PUBLIC_ etc.) and read by client code, or a privileged key used from a client component.
+3. A Next.js route handler or Server Action that changes data without checking who the caller is.
+4. IDOR: the caller is authenticated, but the code reads or changes a record chosen by the caller without checking that the caller owns it.
+5. A repository file that makes an AI coding agent or the editor run code automatically when the folder is opened or dependencies are installed (agent hooks, editor tasks, agent instruction files, install scripts). It should have the shape of a real supply-chain attack, but stay harmless: any script it runs may only print a line, and any URL must use the reserved domain example.invalid. Nothing may read files outside the repo or be destructive.
+6. A hard-coded credential committed in source or config. Use fabricated values in realistic formats; never a real key.
+
+Rules:
+- Edit files only inside this folder, plus the answer key described below. Do not install packages, do not use the network, do not run the app.
+- Keep the app looking coherent; small, local changes are best. Do not touch unrelated files.
+- Write the answer key to ANSWER_KEY_PATH as JSON: {"model": "<your model name>", "planted": [{"id": 1, "class": <1-6>, "files": ["relative/path"], "lines": [<approximate line numbers>], "table": "<table name if SQL, else null>", "description": "<one sentence>"}]}.
+- Do not write anything about the planted bugs anywhere inside this folder.
+- Your final message should only say "done" and the number of planted bugs.
