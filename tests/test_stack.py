@@ -60,3 +60,11 @@ class DetectStackTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CargoStackTest(unittest.TestCase):
+    def test_axum_selects_idor(self):
+        root, files = make_repo({"server/Cargo.toml": '[dependencies]\naxum = "0.8"\n'})
+        st = stack.detect_stack(root, files)
+        self.assertIn("axum", st["detected"])
+        self.assertIn("IDOR", selected(stack.select_rules(st)))

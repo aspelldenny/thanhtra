@@ -43,6 +43,7 @@ def build_scan_document(args: argparse.Namespace, evidence: dict) -> dict:
         "sast_finding_count": len(evidence.get("sast_findings", [])),
         "sast_gap_count": len(evidence.get("sast_gaps", [])),
         "hotspot_counts": hotspot_counts(evidence),
+        "tiers": evidence.get("tiers", {}),
     }
     return {
         "schema": "thanhtra-scan/v1",
@@ -85,8 +86,12 @@ def scan(args: argparse.Namespace) -> int:
                 # must fail loudly, not upload an empty (= all-clear) log.
                 print("thanhtra: --sarif needs a triage verdict, aborting", file=sys.stderr)
                 return 1
-    payload = to_sarif(document) if sarif else document
-    output = json.dumps(payload, ensure_ascii=False, indent=None if args.compact else 2)
+    if getattr(args, "report", None) == "md":
+        from thanhtra.core.report import render_markdown
+        output = render_markdown(document, lang=args.lang).rstrip("\n")
+    else:
+        payload = to_sarif(document) if sarif else document
+        output = json.dumps(payload, ensure_ascii=False, indent=None if args.compact else 2)
     if args.output:
         output_path = Path(args.output)
         if not output_path.is_absolute():
@@ -190,6 +195,12 @@ def build_parser(prog: str = "thanhtra") -> argparse.ArgumentParser:
         help="emit SARIF 2.1.0 instead of scan JSON (implies --triage; for "
         "GitHub code scanning via codeql-action/upload-sarif)",
     )
+    scan_parser.add_argument(
+        "--report",
+        choices=["md"],
+        help="emit a readable two-tier Markdown report (certain findings + suspect appendix) instead of JSON",
+    )
+    scan_parser.add_argument("--lang", choices=["vi", "en"], default="vi", help="report language (default vi)")
     scan_parser.set_defaults(func=scan)
 
     triage_parser = subparsers.add_parser(

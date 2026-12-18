@@ -708,6 +708,7 @@ def evidence_fingerprint(evidence: dict) -> str:
         "docker_exposures": evidence.get("docker_exposures"),
         "agent_trust_signals": evidence.get("agent_trust_signals"),
         "hotspots_by_rule": evidence.get("hotspots_by_rule"),
+        "certain_findings": evidence.get("certain_findings"),
         "dependency_audits": evidence.get("dependency_audits"),
         "dependency_vulnerabilities": evidence.get("dependency_vulnerabilities"),
         "dependency_warnings": evidence.get("dependency_warnings"),
@@ -809,6 +810,7 @@ def build_evidence(
         "docker_exposures": docker_exposures(root, files),
         "agent_trust_signals": collect_agent_trust_signals(root, files),
         "hotspots_by_rule": collect_hotspots(root, files, max_per_rule),
+        "certain_findings": [],
         "dependency_audits": dependency_audits,
         "dependency_vulnerabilities": dependency_vulnerabilities,
         "dependency_warnings": dependency_warnings,
@@ -816,6 +818,12 @@ def build_evidence(
         "sast_findings": sast_findings,
         "sast_gaps": sast_gaps,
     }
+    vibe = _load_sibling("vibe")
+    evidence["certain_findings"] = vibe.run_checks(
+        root, files, rule_selection,
+        {"agent_trust_signals": evidence["agent_trust_signals"]},
+    )
+    evidence["tiers"] = vibe.tier_summary(evidence["certain_findings"], evidence["hotspots_by_rule"])
     evidence["fingerprint_sha256"] = evidence_fingerprint(evidence)
     return evidence
 

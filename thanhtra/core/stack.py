@@ -46,6 +46,9 @@ PY_STACKS = {
     "anthropic": "llm-sdk",
 }
 
+# Cargo crate → stack tag
+CARGO_STACKS = {"axum": "axum", "actix-web": "actix-web", "rocket": "rocket", "warp": "warp"}
+
 AGENT_CONFIG_RE = re.compile(
     r"(^|/)(\.claude/|\.cursor/|\.codex/|\.windsurf/|\.vscode/tasks\.json$|\.mcp\.json$|"
     r"AGENTS\.md$|CLAUDE\.md$|GEMINI\.md$|\.cursorrules$|\.windsurfrules$|\.clinerules$|"
@@ -59,7 +62,8 @@ LOCKFILES = {
 }
 
 CLIENT_BUNDLERS = {"nextjs", "vite", "create-react-app", "expo"}
-HTTP_FRAMEWORKS = {"nextjs", "express", "hono", "fastify", "fastapi", "django", "flask"}
+HTTP_FRAMEWORKS = {"nextjs", "express", "hono", "fastify", "fastapi", "django", "flask",
+                   "axum", "actix-web", "rocket", "warp"}
 
 # Wave-1 rules. Order = report order.
 WAVE1_RULES = [
@@ -120,6 +124,14 @@ def detect_stack(root: Path, files: list[str]) -> dict:
                 tag = PY_STACKS.get(dep)
                 if tag:
                     add(tag, f"{rel}: {dep}")
+        elif name == "Cargo.toml":
+            try:
+                text = (root / rel).read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                text = ""
+            for crate, tag in CARGO_STACKS.items():
+                if re.search(rf"(?m)^\s*{re.escape(crate)}\s*=", text):
+                    add(tag, f"{rel}: {crate}")
         if name.startswith("next.config."):
             add("nextjs", rel)
         if re.match(r"vite\.config\.", name):
