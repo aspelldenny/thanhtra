@@ -700,6 +700,8 @@ def evidence_fingerprint(evidence: dict) -> str:
         "file_kind_counts": evidence.get("file_kind_counts"),
         "hotspot_file_count": evidence.get("hotspot_file_count"),
         "language_counts": evidence.get("language_counts"),
+        "stack": evidence.get("stack"),
+        "rule_selection": evidence.get("rule_selection"),
         "dependency_files": evidence.get("dependency_files"),
         "secret_hits_masked": evidence.get("secret_hits_masked"),
         "git_secret_signals": evidence.get("git_secret_signals"),
@@ -717,20 +719,31 @@ def evidence_fingerprint(evidence: dict) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def _load_trust_collector():
-    """Import the trust detector, working both as a package and standalone."""
+def _load_sibling(name: str):
+    """Import thanhtra.core.<name>, working both as a package and standalone."""
+    import importlib
+
     try:
-        from thanhtra.core.trust import collect_agent_trust_signals
+        return importlib.import_module(f"thanhtra.core.{name}")
     except ImportError:  # prescan.py loaded as a lone module (skill wrapper)
         import importlib.util
+        import sys as _sys
 
+        mod_name = f"thanhtra_core_{name}"
+        if mod_name in _sys.modules:
+            return _sys.modules[mod_name]
         spec = importlib.util.spec_from_file_location(
-            "thanhtra_core_trust", Path(__file__).with_name("trust.py")
+            mod_name, Path(__file__).with_name(f"{name}.py")
         )
         module = importlib.util.module_from_spec(spec)
+        _sys.modules[mod_name] = module
         spec.loader.exec_module(module)
-        collect_agent_trust_signals = module.collect_agent_trust_signals
-    return collect_agent_trust_signals
+        return module
+
+
+def _load_trust_collector():
+    """Import the trust detector, working both as a package and standalone."""
+    return _load_sibling("trust").collect_agent_trust_signals
 
 
 def build_evidence(
@@ -761,6 +774,9 @@ def build_evidence(
         sast_findings, cap_gaps = cap_findings(sast_findings, max_sast)
         sast_gaps += cap_gaps
     is_git, files = collect_files(root)
+    stack_mod = _load_sibling("stack")
+    stack = stack_mod.detect_stack(root, files)
+    rule_selection = stack_mod.select_rules(stack)
     dep_files = collect_dependency_files(root, files)
     hotspot_files = [f for f in files if is_hotspot_candidate(f)]
     dependency_audits = [] if no_audit else audit_dependencies(root, dep_files)
@@ -785,6 +801,8 @@ def build_evidence(
         "file_kind_counts": file_kind_counts(files),
         "hotspot_file_count": len(hotspot_files),
         "language_counts": language_counts(files),
+        "stack": stack,
+        "rule_selection": rule_selection,
         "dependency_files": dep_files,
         "secret_hits_masked": collect_secret_hits(root, files, max_secrets),
         "git_secret_signals": collect_git_secret_signals(root, is_git),
