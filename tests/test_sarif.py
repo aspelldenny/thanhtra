@@ -12,8 +12,8 @@ def _doc(findings, verdict="FAIL"):
 
 
 class BuildRulesTest(unittest.TestCase):
-    def test_driver_declares_24_rules(self):
-        self.assertEqual(len(sarif.build_rules()), 24)
+    def test_driver_declares_28_rules(self):
+        self.assertEqual(len(sarif.build_rules()), 28)
 
     def test_rule_has_id_and_name(self):
         rule = sarif.build_rules()[0]

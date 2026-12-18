@@ -7,8 +7,8 @@ from thanhtra.core import triage
 
 
 class RuleSetTest(unittest.TestCase):
-    def test_rule_count_is_24(self):
-        self.assertEqual(len(triage.ALL_RULES), 24)
+    def test_rule_count_is_28(self):
+        self.assertEqual(len(triage.ALL_RULES), 28)
 
     def test_critical_rules_are_subset(self):
         self.assertTrue(triage.CRITICAL_RULES <= set(triage.ALL_RULES))

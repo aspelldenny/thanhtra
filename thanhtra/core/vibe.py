@@ -99,13 +99,22 @@ def run_checks(root: Path, files: list[str], rule_selection: list[dict],
     return out
 
 
-def tier_summary(certain: list[Finding], hotspots_by_rule: dict) -> dict:
+def split_tiers(findings: list[Finding]) -> tuple[list[Finding], list[Finding]]:
+    certain = [f for f in findings if f.get("tier") == "certain"]
+    suspect = [f for f in findings if f.get("tier") != "certain"]
+    return certain, suspect
+
+
+def tier_summary(certain: list[Finding], hotspots_by_rule: dict,
+                 suspect_findings: list[Finding] | None = None) -> dict:
     by_rule: dict[str, int] = {}
     by_sev: dict[str, int] = {}
     for f in certain:
         by_rule[f["rule_id"]] = by_rule.get(f["rule_id"], 0) + 1
         by_sev[f["severity"]] = by_sev.get(f["severity"], 0) + 1
     suspect = {k: len(v) for k, v in (hotspots_by_rule or {}).items() if v}
+    for f in suspect_findings or []:
+        suspect[f["rule_id"]] = suspect.get(f["rule_id"], 0) + 1
     return {
         "certain_count": len(certain),
         "certain_by_rule": dict(sorted(by_rule.items())),

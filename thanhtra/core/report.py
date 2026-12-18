@@ -146,6 +146,15 @@ def render_markdown(document: dict, lang: str = "vi", appendix_examples: int = 3
     w("")
     w(t["appendix_note"])
     w("")
+    sus = ev.get("suspect_findings") or []
+    if sus:
+        w(f"| {t['rule']} | {t['where']} | {t['what']} |")
+        w("|---|---|---|")
+        for f in sus[:40]:
+            w(f"| `{f['rule_id']}` | `{_cell(f['path'])}:{f['line']}` | {_cell(f['title'])} |")
+        if len(sus) > 40:
+            w(f"| … | +{len(sus) - 40} | |")
+        w("")
     w(f"| {t['rule']} | {t['count']} | {t['top']} |")
     w("|---|---|---|")
     for rule_id, items in sorted(hotspots.items(), key=lambda kv: -len(kv[1])):

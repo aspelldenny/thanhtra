@@ -835,6 +835,7 @@ def evidence_fingerprint(evidence: dict) -> str:
         "agent_trust_signals": evidence.get("agent_trust_signals"),
         "hotspots_by_rule": evidence.get("hotspots_by_rule"),
         "certain_findings": evidence.get("certain_findings"),
+        "suspect_findings": evidence.get("suspect_findings"),
         "dependency_audits": evidence.get("dependency_audits"),
         "dependency_vulnerabilities": evidence.get("dependency_vulnerabilities"),
         "dependency_warnings": evidence.get("dependency_warnings"),
@@ -937,6 +938,7 @@ def build_evidence(
         "agent_trust_signals": collect_agent_trust_signals(root, files),
         "hotspots_by_rule": collect_hotspots(root, files, max_per_rule),
         "certain_findings": [],
+        "suspect_findings": [],
         "dependency_audits": dependency_audits,
         "dependency_vulnerabilities": dependency_vulnerabilities,
         "dependency_warnings": dependency_warnings,
@@ -945,11 +947,13 @@ def build_evidence(
         "sast_gaps": sast_gaps,
     }
     vibe = _load_sibling("vibe")
-    evidence["certain_findings"] = vibe.run_checks(
+    certain, suspect = vibe.split_tiers(vibe.run_checks(
         root, files, rule_selection,
         {"agent_trust_signals": evidence["agent_trust_signals"]},
-    )
-    evidence["tiers"] = vibe.tier_summary(evidence["certain_findings"], evidence["hotspots_by_rule"])
+    ))
+    evidence["certain_findings"] = certain
+    evidence["suspect_findings"] = suspect
+    evidence["tiers"] = vibe.tier_summary(certain, evidence["hotspots_by_rule"], suspect)
     evidence["fingerprint_sha256"] = evidence_fingerprint(evidence)
     return evidence
 

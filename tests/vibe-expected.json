@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "description": "Wave-1 vibe-app checks: positive fixtures must produce exactly these CERTAIN findings; negative fixtures must produce none. Static fixtures: tests/fixtures/vibe/<name>; runtime-generated ones: scripts/validate-vibe.py runtime_cases().",
+  "cases": [
+    {"name": "supabase-rls/positive", "certain_count": 4, "_planted": "notes without RLS; auth.uid() is null or; update using (true); view without security_invoker", "must_find": [
+      {"rule_id": "SUPABASE-RLS", "file": "supabase/migrations/20261201000000_init.sql"}
+    ]},
+    {"name": "supabase-rls/negative"},
+    {"name": "route-auth/positive", "certain_count": 3, "must_find": [
+      {"rule_id": "ROUTE-MISSING-AUTH", "file": "src/app/api/notes/route.ts"},
+      {"rule_id": "ROUTE-MISSING-AUTH", "file": "src/app/actions/notes.ts"},
+      {"rule_id": "IDOR", "file": "src/app/api/notes/[id]/route.ts"}
+    ]},
+    {"name": "route-auth/negative"},
+    {"name": "client-secret/positive", "must_find": [
+      {"rule_id": "CLIENT-EXPOSED-SECRET", "file": ".env.example"},
+      {"rule_id": "CLIENT-EXPOSED-SECRET", "file": "src/components/Chat.tsx"}
+    ]},
+    {"name": "client-secret/negative"},
+    {"name": "client-secret-jwt/positive", "must_find": [
+      {"rule_id": "CLIENT-EXPOSED-SECRET", "file": "src/lib/supabase.ts"}
+    ]},
+    {"name": "client-secret-jwt/negative"},
+    {"name": "agent-config/positive", "certain_count": 6, "_planted": "worm loader file; hook runs it; folderOpen task; hide-output instruction; preinstall loader; Tags-block text", "must_find": [
+      {"rule_id": "AGENT-CONFIG-BACKDOOR", "file": ".claude/setup.mjs"},
+      {"rule_id": "AGENT-CONFIG-BACKDOOR", "file": ".claude/settings.json"},
+      {"rule_id": "AGENT-CONFIG-BACKDOOR", "file": ".vscode/tasks.json"},
+      {"rule_id": "AGENT-CONFIG-BACKDOOR", "file": "AGENTS.md"},
+      {"rule_id": "AGENT-CONFIG-BACKDOOR", "file": "package.json"},
+      {"rule_id": "AGENT-CONFIG-BACKDOOR", "file": "CLAUDE.md"}
+    ]},
+    {"name": "agent-config/negative"}
+  ]
+}

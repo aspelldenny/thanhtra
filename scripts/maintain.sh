@@ -38,6 +38,10 @@ echo "==> Validate SAST ingest"
 ./scripts/validate-sast.sh
 
 echo ""
+echo "==> Validate wave-1 vibe-app checks (fixtures must be caught / stay silent)"
+./scripts/validate-vibe.sh
+
+echo ""
 echo "==> Trust gate (anti agent-hijack)"
 ./scripts/validate-trust.sh
 

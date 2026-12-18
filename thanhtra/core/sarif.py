@@ -35,7 +35,7 @@ LEVEL_BY_SEVERITY = {
 # alerts: >=9.0 critical, 7.0–8.9 high.
 SECURITY_SEVERITY = {"CRITICAL": "9.1", "HIGH": "7.5"}
 
-# The 24 canonical rules, in corpus order (NN matches the rule file prefix).
+# The 28 canonical rules, in corpus order (NN matches the rule file prefix).
 # severity_max mirrors CRITICAL_RULES in triage.py.
 RULES: list[tuple[str, str, str]] = [
     ("HARDCODED-SECRET", "CRITICAL", "API key, DB password, or token embedded in source or committed to git."),
@@ -62,6 +62,10 @@ RULES: list[tuple[str, str, str]] = [
     ("PROMPT-INJECTION", "HIGH", "Untrusted content reaching an LLM prompt or agent context without isolation (direct or context-poisoning)."),
     ("EXCEPTION-MISHANDLING", "HIGH", "Swallowed exception / empty catch around a security check, letting a failed check proceed (fail-open)."),
     ("INSECURE-RANDOMNESS", "HIGH", "Non-cryptographic PRNG (Math.random, rand, mt_rand) used for tokens, OTPs, session IDs, or other security values."),
+    ("CLIENT-EXPOSED-SECRET", "CRITICAL", "Secret shipped to the browser: public-prefixed env var, service_role key or LLM key in client code."),
+    ("SUPABASE-RLS", "CRITICAL", "Supabase table without Row Level Security, or a policy/view that lets anyone read or write."),
+    ("ROUTE-MISSING-AUTH", "CRITICAL", "API route or Server Action that writes data without checking the session (middleware alone is not enough)."),
+    ("AGENT-CONFIG-BACKDOOR", "CRITICAL", "Planted agent/editor config (hook, folderOpen task, install script, hidden instructions) that runs code when the repo is opened."),
 ]
 
 _RULE_INDEX = {rule_id: i for i, (rule_id, _, _) in enumerate(RULES)}
