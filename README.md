@@ -335,4 +335,4 @@ Built on the security expertise of [SePay](https://sepay.vn) and [123HOST](https
 
 © 2026 Bùi Tấn Việt & Phan Quốc Hiên.
 
-Fork additions (rules 22–28, the Rust/Swift/Shell overlays, the Python CLI, the vibe-app checkers, stack detection and Certain/Suspect tiers) are by Nguyễn Hữu Anh, under the same MIT License. [gitleaks](https://github.com/gitleaks/gitleaks) (MIT) and [osv-scanner](https://github.com/google/osv-scanner) (Apache-2.0) are separate tools that Thanh Tra calls when they are installed; they are not bundled.
+This fork is maintained by **Nguyễn Hữu Anh**, who wrote its additions under the same MIT License: the Python CLI (pre-scan, LLM triage, SARIF, semgrep ingest, trust-defense layer), the GitHub Action template, rules 22–28 and their checkers, stack detection and Certain/Suspect tiers, the Rust/Swift/Shell overlays, Codex plugin and pipx packaging, and the test and validation suite. [gitleaks](https://github.com/gitleaks/gitleaks) (MIT) and [osv-scanner](https://github.com/google/osv-scanner) (Apache-2.0) are separate tools that Thanh Tra calls when they are installed; they are not bundled.

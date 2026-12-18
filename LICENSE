@@ -1,6 +1,13 @@
 MIT License
 
 Copyright (c) 2026 Bùi Tấn Việt
+Copyright (c) 2026 Nguyễn Hữu Anh — Thanh Tra additions: the Python CLI
+(deterministic pre-scan, LLM triage, SARIF 2.1.0 output, semgrep/SARIF
+ingest, trust-defense layer for agent-hijack signals), the GitHub Action
+template, rules 22-28 with their checkers, stack detection and the
+Certain/Suspect tiers, gitleaks/osv-scanner integration, the Rust, Swift
+and Shell overlays, Codex CLI plugin packaging, pipx packaging, and the
+unit tests and validation gates.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

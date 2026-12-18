@@ -335,4 +335,4 @@ Phát hành theo [MIT License](LICENSE).
 
 © 2026 Bùi Tấn Việt & Phan Quốc Hiên.
 
-Phần thêm trong fork (rule 22–28, overlay Rust/Swift/Shell, CLI Python, checker vibe-app, dò stack và hai tầng Chắc chắn / Đáng nghi) do Nguyễn Hữu Anh viết, cùng giấy phép MIT. [gitleaks](https://github.com/gitleaks/gitleaks) (MIT) và [osv-scanner](https://github.com/google/osv-scanner) (Apache-2.0) là công cụ riêng, Thanh Tra chỉ gọi khi máy đã cài, không đóng gói kèm.
+Bản fork này do **Nguyễn Hữu Anh** bảo trì. Phần anh viết thêm (cùng giấy phép MIT): CLI Python (pre-scan, triage LLM, SARIF, nhận kết quả semgrep, lớp phòng thủ chống chiếm quyền agent), mẫu GitHub Action, rule 22–28 và checker, dò stack và hai tầng Chắc chắn / Đáng nghi, overlay Rust/Swift/Shell, đóng gói plugin Codex và pipx, bộ test và cổng kiểm tra. [gitleaks](https://github.com/gitleaks/gitleaks) (MIT) và [osv-scanner](https://github.com/google/osv-scanner) (Apache-2.0) là công cụ riêng, Thanh Tra chỉ gọi khi máy đã cài, không đóng gói kèm.
