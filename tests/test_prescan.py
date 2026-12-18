@@ -81,3 +81,55 @@ class HotspotTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HotspotNoiseTest(unittest.TestCase):
+    """App code first, docs/tests/comments/config out of keyword rules."""
+
+    def make(self, files):
+        tmp = Path(tempfile.mkdtemp())
+        for rel, content in files.items():
+            p = tmp / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(content, encoding="utf-8")
+        return tmp, sorted(files)
+
+    def test_app_code_wins_the_cap(self):
+        root, files = self.make({
+            ".sos.toml": "role = 1\n",
+            "a_config.json": '{"role": "admin"}\n',
+            "docs/old.py": "role = 'admin'\n",
+            "src/app/api/x/route.ts": "if (user.role !== 'admin') {}\n",
+        })
+        h = prescan.collect_hotspots(root, files, max_per_rule=1)
+        self.assertEqual(h["BROKEN-ACCESS-CONTROL"][0]["path"], "src/app/api/x/route.ts")
+
+    def test_docs_folder_is_documentation(self):
+        self.assertEqual(prescan.classify_file("docs/testing/run.ts"), "documentation")
+        self.assertEqual(prescan.classify_file("src/a.test.ts"), "test")
+
+    def test_comments_and_relative_imports_skipped(self):
+        root, files = self.make({
+            "src/a.ts": "// admin role check lives elsewhere\nimport { X } from '../../x';\n",
+        })
+        h = prescan.collect_hotspots(root, files, max_per_rule=80)
+        self.assertNotIn("BROKEN-ACCESS-CONTROL", h)
+        self.assertNotIn("PATH-TRAVERSAL", h)
+
+    def test_slopsquatting_only_undeclared(self):
+        root, files = self.make({
+            "package.json": '{"dependencies": {"react": "19"}}',
+            "src/a.ts": "import React from 'react';\nimport fs from 'fs';\nimport x from 'reakt-utils-pro';\n",
+            "tool.py": "import os\nimport requestz\n",
+        })
+        h = prescan.collect_hotspots(root, files, max_per_rule=80)
+        pkgs = {i["package"] for i in h.get("SLOPSQUATTING", [])}
+        self.assertEqual(pkgs, {"reakt-utils-pro", "requestz"})
+
+    def test_keyword_rules_skip_config_and_tests(self):
+        root, files = self.make({
+            "contract/changes.json": '{"author": "x", "password": "y"}\n',
+            "tests/test_login.py": "password = 'x'\n",
+        })
+        h = prescan.collect_hotspots(root, files, max_per_rule=80)
+        self.assertNotIn("BRUTE-FORCE", h)

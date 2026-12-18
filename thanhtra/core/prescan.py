@@ -135,7 +135,9 @@ HOTSPOT_PATTERNS = {
         r"require\s*\(\s*[\"'][^\"'./][^\"']*[\"']\s*\)",
     ],
     "BRUTE-FORCE": [
-        r"(login|signin|auth|password|otp|2fa|reset)",
+        # word-bounded: bare "auth"/"reset" matched "author", "git reset"
+        r"\b(login|log_in|signin|sign_in|signIn|logIn|password|passwd|otp|2fa|totp|"
+        r"reset_?password|resetPassword|forgot_?password|forgotPassword|verify_?code)\b",
     ],
     "MASS-ASSIGNMENT": [
         r"\*\*request\.",
@@ -164,7 +166,8 @@ HOTSPOT_PATTERNS = {
         r"send_file\s*\(",
         r"send_from_directory\s*\(",
         r"fs\.(readFile|writeFile|createReadStream)\s*\(",
-        r"\.\./",
+        # bare "../" matched every relative import: only inside a path call
+        r"(open|readFile|join|resolve|sendFile|send_file)\s*\([^)]*\.\./",
     ],
     "CSRF": [
         r"csrf_exempt",
@@ -173,7 +176,9 @@ HOTSPOT_PATTERNS = {
         r"SameSite=None",
     ],
     "BROKEN-ACCESS-CONTROL": [
-        r"(admin|delete|update|role|permission|tenant|owner|user_id)",
+        # bare delete/update matched every CRUD line
+        r"\b(admin|isAdmin|is_admin|role|roles|permission|permissions|tenant_?id|tenantId|"
+        r"owner_?id|ownerId|user_?id|userId)\b",
         r"ports\s*:",
         r"\d+\.\d+\.\d+\.\d+:\d+:\d+",
     ],
@@ -212,13 +217,15 @@ HOTSPOT_PATTERNS = {
         r"set_trace\s*\(",
     ],
     "MISSING-RATE-LIMIT": [
-        r"(login|signin|otp|password|reset|upload|webhook)",
+        r"\b(login|signin|sign_in|signIn|otp|reset_?password|resetPassword|forgot_?password|"
+        r"send_?(email|sms|otp)|sendEmail|sendSms|webhook)\b",
     ],
     "RACE-CONDITION": [
         r"(balance|wallet|credit|stock|inventory|quota|coupon|water_ml)",
         r"SELECT .* FOR UPDATE",
         r"\.transaction\s*\(",
-        r"\+=|-=|=\s*.*\+",
+        # bare "+=" / "x = y + z" dropped: matched every concatenation
+        r"\b(balance|credits?|stock|quota)\s*(\+=|-=)",
     ],
     "OUTDATED-DEPENDENCY": [
         r"^(fastapi|starlette|python-dotenv|django|flask|requests|pyyaml|urllib3|jinja2|werkzeug)==",
@@ -306,11 +313,21 @@ def is_text_candidate(path: Path) -> bool:
     return suffix in TEXT_SUFFIXES or path.name in {"Dockerfile", ".gitignore", ".htaccess"}
 
 
+DOC_DIRS = {"docs", "doc", "Archive", "archive", "documentation"}
+TEST_RE = re.compile(
+    r"(^|/)(tests?|__tests__|__mocks__|fixtures?|e2e|cypress|playwright|blackbox)(/|$)"
+    r"|\.(test|spec|stories)\.[cm]?[jt]sx?$|(^|/)test_[^/]*\.py$|_test\.(py|go)$"
+)
+
+
 def classify_file(rel: str) -> str:
     path = Path(rel)
     name = path.name
     suffix = path.suffix.lower()
     parts = set(path.parts)
+    if parts & DOC_DIRS and name not in DEPENDENCY_FILES:
+        # docs/*.py, docs/*.sql: old experiments and notes, not shipped code
+        return "documentation"
     if name in DEPENDENCY_FILES:
         return "dependency"
     if name.startswith(".env"):
@@ -320,7 +337,7 @@ def classify_file(rel: str) -> str:
     if ".github" in parts or name in {".gitignore", ".htaccess"}:
         return "repo-config"
     if suffix in SOURCE_SUFFIXES:
-        return "source"
+        return "test" if TEST_RE.search(rel) else "source"
     if suffix in SCRIPT_SUFFIXES:
         return "script"
     if suffix in CONFIG_SUFFIXES:
@@ -335,7 +352,96 @@ def file_kind_counts(files: Iterable[str]) -> dict[str, int]:
 
 
 def is_hotspot_candidate(rel: str) -> bool:
-    return classify_file(rel) in {"source", "script", "config"}
+    return classify_file(rel) in {"source", "script", "config", "test"}
+
+
+# N1: the per-rule cap is filled in this order, so app code is never crowded
+# out by config/tests that sort first alphabetically (seen on a large Next.js app).
+KIND_PRIORITY = {"source": 0, "script": 1, "config": 2, "test": 3}
+
+# Keyword-only rules: a keyword in a JSON/TOML/YAML value says nothing; scan code only.
+KEYWORD_RULES = {"BRUTE-FORCE", "BROKEN-ACCESS-CONTROL", "MISSING-RATE-LIMIT", "RACE-CONDITION"}
+
+COMMENT_RE = re.compile(r"^\s*(//|#(?!!)|\*|/\*|--|<!--)")
+
+IMPORT_JS_RE = re.compile(r"""(?:^\s*import\s.*?from\s+|^\s*import\s+|require\s*\(\s*)["']([^"'./][^"']*)["']""")
+IMPORT_PY_RE = re.compile(r"^\s*(?:from\s+([A-Za-z_][\w]*)[\w.]*\s+import|import\s+([A-Za-z_][\w]*))")
+
+NODE_BUILTINS = {
+    "assert", "buffer", "child_process", "cluster", "crypto", "dgram", "dns", "events", "fs",
+    "http", "http2", "https", "module", "net", "os", "path", "perf_hooks", "process",
+    "querystring", "readline", "stream", "string_decoder", "timers", "tls", "tty", "url",
+    "util", "v8", "vm", "worker_threads", "zlib", "async_hooks", "inspector", "test",
+}
+
+
+def declared_packages(root: Path, files: list[str]) -> tuple[set[str], set[str]]:
+    """npm and Python package names the repo declares (any manifest in the tree)."""
+    npm: set[str] = set()
+    py: set[str] = set()
+    for rel in files:
+        name = Path(rel).name
+        if name == "package.json":
+            try:
+                data = json.loads((root / rel).read_text(encoding="utf-8", errors="ignore"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if not isinstance(data, dict):
+                continue
+            if isinstance(data.get("name"), str):
+                npm.add(data["name"])
+            for key in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
+                if isinstance(data.get(key), dict):
+                    npm.update(data[key])
+        elif name in {"requirements.txt", "pyproject.toml", "Pipfile", "setup.py", "setup.cfg"} or (
+            name.startswith("requirements") and name.endswith(".txt")
+        ):
+            for line in read_lines(root / rel):
+                for m in re.finditer(r"['\"]?([A-Za-z0-9][A-Za-z0-9_.\-]*)", line):
+                    py.add(m.group(1).lower().replace("-", "_"))
+                    break
+    return npm, py
+
+
+def local_module_names(files: list[str]) -> set[str]:
+    names: set[str] = set()
+    for rel in files:
+        parts = Path(rel).parts
+        for i, part in enumerate(parts):
+            names.add(Path(part).stem)
+            if i > 3:
+                break
+    return names
+
+
+def undeclared_import(line: str, rel: str, npm: set[str], py: set[str], local: set[str]) -> str | None:
+    """Return the imported package name if it is not declared, builtin or local."""
+    suffix = Path(rel).suffix.lower()
+    if suffix in {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"}:
+        m = IMPORT_JS_RE.search(line)
+        if not m:
+            return None
+        spec = m.group(1)
+        if spec.startswith(("node:", "@/", "~/", "#", "virtual:", "bun:")):
+            return None
+        pkg = "/".join(spec.split("/")[:2]) if spec.startswith("@") else spec.split("/")[0]
+        if pkg in npm or pkg in NODE_BUILTINS or pkg in local:
+            return None
+        if pkg.startswith("@") and pkg.split("/")[0] in {p.split("/")[0] for p in npm if p.startswith("@")}:
+            return None  # same scope as a declared package (monorepo workspace)
+        return pkg
+    if suffix in {".py", ".pyw"}:
+        m = IMPORT_PY_RE.search(line)
+        if not m:
+            return None
+        mod = (m.group(1) or m.group(2) or "").lower()
+        stdlib = getattr(sys, "stdlib_module_names", set())
+        if not mod or mod in stdlib or mod in py or mod.replace("_", "-") in py or mod in local:
+            return None
+        if mod == "__future__":
+            return None
+        return mod
+    return None
 
 
 def mask(value: str) -> str:
@@ -393,17 +499,37 @@ def collect_hotspots(root: Path, files: list[str], max_per_rule: int) -> dict[st
         rule: [re.compile(p, re.IGNORECASE) for p in patterns]
         for rule, patterns in HOTSPOT_PATTERNS.items()
     }
+    npm, py = declared_packages(root, files)
+    local = local_module_names(files)
     findings: dict[str, list[dict]] = defaultdict(list)
-    for rel in files:
-        path = root / rel
-        if not is_text_candidate(path) or not is_hotspot_candidate(rel):
-            continue
-        lines = read_lines(path)
+    candidates = [
+        rel for rel in files
+        if is_text_candidate(root / rel) and is_hotspot_candidate(rel)
+    ]
+    candidates.sort(key=lambda rel: (KIND_PRIORITY.get(classify_file(rel), 9), rel))
+    for rel in candidates:
+        kind = classify_file(rel)
+        lines = read_lines(root / rel)
         if not lines or len(lines) > 8000:
             continue
         for lineno, line in enumerate(lines, 1):
+            if COMMENT_RE.match(line):
+                continue
             for rule, patterns in compiled.items():
                 if len(findings[rule]) >= max_per_rule:
+                    continue
+                if rule in KEYWORD_RULES and kind in {"config", "test"}:
+                    continue
+                if rule == "SLOPSQUATTING":
+                    pkg = undeclared_import(line, rel, npm, py, local)
+                    if pkg:
+                        findings[rule].append({
+                            "path": rel,
+                            "line": lineno,
+                            "pattern": "import not declared in any manifest",
+                            "snippet": safe_line(line),
+                            "package": pkg,
+                        })
                     continue
                 for pattern in patterns:
                     if pattern.search(line):
@@ -414,7 +540,7 @@ def collect_hotspots(root: Path, files: list[str], max_per_rule: int) -> dict[st
                             "snippet": safe_line(line),
                         })
                         break
-    return dict(findings)
+    return {rule: items for rule, items in findings.items() if items}
 
 
 def collect_secret_hits(root: Path, files: list[str], max_hits: int) -> list[dict]:
