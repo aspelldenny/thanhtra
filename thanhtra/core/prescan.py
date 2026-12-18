@@ -842,6 +842,7 @@ def evidence_fingerprint(evidence: dict) -> str:
         "audit_gaps": evidence.get("audit_gaps"),
         "sast_findings": evidence.get("sast_findings"),
         "sast_gaps": evidence.get("sast_gaps"),
+        "tool_gaps": evidence.get("tool_gaps"),
     }
     payload = json.dumps(stable, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
@@ -884,6 +885,7 @@ def build_evidence(
     semgrep_config: str | None = None,
     sast_sarif: list[str] | None = None,
     max_sast: int = 200,
+    gitleaks: bool = True,
 ) -> dict:
     root = root.resolve()
     collect_agent_trust_signals = _load_trust_collector()
@@ -907,7 +909,19 @@ def build_evidence(
     rule_selection = stack_mod.select_rules(stack)
     dep_files = collect_dependency_files(root, files)
     hotspot_files = [f for f in files if is_hotspot_candidate(f)]
-    dependency_audits = [] if no_audit else audit_dependencies(root, dep_files)
+    tool_gaps: list[str] = []
+    osv_ran = False
+    osv_vulns: list[dict] = []
+    if no_audit:
+        tool_gaps.append("Dependency check skipped (--no-audit): published CVEs in dependencies were not checked.")
+    else:
+        external = _load_sibling("external")
+        osv_vulns, osv_gaps, osv_ran = external.run_osv(root)
+        tool_gaps += osv_gaps
+    if osv_ran:
+        dependency_audits = [{"tool": "osv-scanner", "rc": 0, "vulnerabilities": osv_vulns}]
+    else:
+        dependency_audits = [] if no_audit else audit_dependencies(root, dep_files)
     dependency_vulnerabilities = [
         vuln
         for audit in dependency_audits
@@ -947,13 +961,21 @@ def build_evidence(
         "sast_gaps": sast_gaps,
     }
     vibe = _load_sibling("vibe")
-    certain, suspect = vibe.split_tiers(vibe.run_checks(
+    checked = vibe.run_checks(
         root, files, rule_selection,
         {"agent_trust_signals": evidence["agent_trust_signals"]},
-    ))
+    )
+    if gitleaks:
+        leaks, leak_gaps = _load_sibling("external").run_gitleaks(root, is_git)
+        checked += leaks
+        tool_gaps += leak_gaps
+    else:
+        tool_gaps.append("gitleaks skipped (--no-gitleaks): secrets in git history were not checked.")
+    certain, suspect = vibe.split_tiers(checked)
     evidence["certain_findings"] = certain
     evidence["suspect_findings"] = suspect
     evidence["tiers"] = vibe.tier_summary(certain, evidence["hotspots_by_rule"], suspect)
+    evidence["tool_gaps"] = tool_gaps
     evidence["fingerprint_sha256"] = evidence_fingerprint(evidence)
     return evidence
 
@@ -969,6 +991,7 @@ def main() -> int:
     parser.add_argument("--semgrep-config", default=os.environ.get("THANHTRA_SEMGREP_CONFIG"))
     parser.add_argument("--sast-sarif", action="append", help="ingest an existing SARIF file (repeatable)")
     parser.add_argument("--max-sast", type=int, default=200)
+    parser.add_argument("--no-gitleaks", action="store_true", help="skip the gitleaks secret scan")
     args = parser.parse_args()
 
     root = Path(args.root).resolve()
@@ -981,6 +1004,7 @@ def main() -> int:
         semgrep_config=args.semgrep_config,
         sast_sarif=args.sast_sarif,
         max_sast=args.max_sast,
+        gitleaks=not args.no_gitleaks,
     )
     output = json.dumps(evidence, ensure_ascii=False, indent=2) + "\n"
     if args.output:

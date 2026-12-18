@@ -44,6 +44,7 @@ def build_scan_document(args: argparse.Namespace, evidence: dict) -> dict:
         "sast_gap_count": len(evidence.get("sast_gaps", [])),
         "hotspot_counts": hotspot_counts(evidence),
         "tiers": evidence.get("tiers", {}),
+        "tool_gaps": evidence.get("tool_gaps", []),
     }
     return {
         "schema": "thanhtra-scan/v1",
@@ -66,6 +67,7 @@ def scan(args: argparse.Namespace) -> int:
         semgrep_config=args.semgrep_config,
         sast_sarif=args.sast_sarif,
         max_sast=args.max_sast,
+        gitleaks=not args.no_gitleaks,
     )
     document = build_scan_document(args, evidence)
     if sarif or getattr(args, "triage", False):
@@ -134,6 +136,7 @@ def prescan(args: argparse.Namespace) -> int:
         semgrep_config=args.semgrep_config,
         sast_sarif=args.sast_sarif,
         max_sast=args.max_sast,
+        gitleaks=not args.no_gitleaks,
     )
     output = json.dumps(evidence, ensure_ascii=False, indent=None if args.compact else 2)
     if args.output:
@@ -164,6 +167,7 @@ def add_sast_args(parser: argparse.ArgumentParser) -> None:
         help="ingest findings from an existing SARIF file (repeatable, any engine)",
     )
     parser.add_argument("--max-sast", type=int, default=200)
+    parser.add_argument("--no-gitleaks", action="store_true", help="skip the gitleaks secret scan (on by default when installed)")
 
 
 def build_parser(prog: str = "thanhtra") -> argparse.ArgumentParser:
