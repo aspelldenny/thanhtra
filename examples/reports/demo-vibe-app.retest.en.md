@@ -1,8 +1,8 @@
 # Re-test report after fixes
 
 - **Scanned folder:** `demo-vibe-app`
-- **Compared with scan of:** 2026-12-19T08:02:57.699263+00:00 (`2f702dedfd2d`)
-- **Generated:** 2026-12-19T08:02:59.864543+00:00 (`4c7ee80abcb9`)
+- **Compared with scan of:** 2026-12-19T08:23:13.170122+00:00 (`5f10b0905206`)
+- **Generated:** 2026-12-19T08:23:33.971611+00:00 (`bb0c8ca031da`)
 
 ## Summary
 
@@ -10,7 +10,7 @@
 |---|---|---|---|---|---|
 | 7 | 0 | 0 | 0 | 0 | 7 |
 
-Fixed: the finding is gone. Partly fixed: the same kind of finding remains in the same file but has changed. Not fixed: unchanged. Not enough information: the new scan could not check this spot. New: not present last time.
+Fixed: the finding is gone. Partly fixed: the same kind of finding remains in the same file but has changed. Not fixed: unchanged. Not enough information: the code alone cannot settle it (the reason is on each row). New: not present last time.
 
 | ID | Severity | Rule | Location | Status |
 |---|---|---|---|---|

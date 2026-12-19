@@ -100,6 +100,10 @@ def scan(args: argparse.Namespace) -> int:
             document["previous_scan"] = {"generated_at": prev.get("generated_at"),
                                          "commit": (pev.get("scope") or {}).get("commit"),
                                          "certain_findings": pev.get("certain_findings") or []}
+        if getattr(args, "findings", None):
+            document["findings_doc"] = json.loads(Path(args.findings).read_text(encoding="utf-8"))
+        if getattr(args, "retest_review", None):
+            document["retest_review"] = json.loads(Path(args.retest_review).read_text(encoding="utf-8"))
         from thanhtra.core.report import render_markdown, render_owner, render_retest
         audience = getattr(args, "audience", None) or "dev"
         if audience == "retest" and not document.get("previous_scan"):
@@ -139,6 +143,39 @@ def triage_cmd(args: argparse.Namespace) -> int:
     )
     sys.stdout.write(json.dumps(document, ensure_ascii=False, indent=2) + "\n")
     return 0
+
+
+def report_cmd(args: argparse.Namespace) -> int:
+    from thanhtra.core import findings_doc as fd
+
+    def load(path: str) -> dict:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+
+    if args.report_action == "from-scan":
+        doc = fd.build_from_scan(load(args.scan), lang=args.lang)
+        text = json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
+        if args.output:
+            Path(args.output).write_text(text, encoding="utf-8")
+        else:
+            sys.stdout.write(text)
+        return 0
+    doc = load(args.findings)
+    if args.report_action == "render":
+        out = Path(args.out_dir)
+        out.mkdir(parents=True, exist_ok=True)
+        stem = args.stem or doc.get("app", "report")
+        (out / f"{stem}.A-owner.md").write_text(fd.render_owner_doc(doc), encoding="utf-8")
+        (out / f"{stem}.B-dev.md").write_text(fd.render_dev_doc(doc), encoding="utf-8")
+        print(f"wrote {out / (stem + '.A-owner.md')} and {out / (stem + '.B-dev.md')}")
+        return 0
+    problems = fd.verify(doc, Path(args.a).read_text(encoding="utf-8"), Path(args.b).read_text(encoding="utf-8"),
+                         strict=args.strict)
+    for p in problems:
+        print(f"FAIL: {p}")
+    groups = doc.get("groups") or []
+    print(f"{'PASS' if not problems else 'FAIL'}: {len(doc.get('findings') or [])} findings, {len(groups)} groups, "
+          f"{len(doc.get('rejected') or [])} rejected, {len(problems)} problem(s)")
+    return 0 if not problems else 1
 
 
 def prescan(args: argparse.Namespace) -> int:
@@ -227,6 +264,10 @@ def build_parser(prog: str = "thanhtra") -> argparse.ArgumentParser:
     scan_parser.add_argument("--context", help="text/markdown file from the client (what the app does, users, sensitive data); quoted on the report's threat-model page")
     scan_parser.add_argument("--reader", help="who reviewed the findings (person and/or model name), printed in the report's method section")
     scan_parser.add_argument("--retest-of", help="JSON of an earlier scan of the same app; the report lists findings fixed / still present / new")
+    scan_parser.add_argument("--findings", help="with --audience retest: the canonical findings JSON of the earlier report "
+                             "(thanhtra-findings/v1); rejected items are left out and AI-found items are listed too")
+    scan_parser.add_argument("--retest-review", help="with --audience retest: JSON {TT-id: {state, note[, rule, severity, "
+                             "location]}} from re-reading the code; settles rows the machine cannot and adds new items")
     scan_parser.set_defaults(func=scan)
 
     triage_parser = subparsers.add_parser(
@@ -241,6 +282,26 @@ def build_parser(prog: str = "thanhtra") -> argparse.ArgumentParser:
     triage_parser.add_argument("--triage-provider", help="triage provider: anthropic (default) or openai")
     triage_parser.add_argument("--triage-base-url", help="OpenAI-compatible base URL (e.g. OpenRouter, Ollama)")
     triage_parser.set_defaults(func=triage_cmd)
+
+    report_parser = subparsers.add_parser(
+        "report", help="canonical findings JSON -> reports A (owner) and B (developer), and a no-LLM consistency check"
+    )
+    rsub = report_parser.add_subparsers(dest="report_action", required=True)
+    r_from = rsub.add_parser("from-scan", help="build a canonical findings JSON (thanhtra-findings/v1) from scan --json output")
+    r_from.add_argument("scan", help="path to a scan --json result")
+    r_from.add_argument("--lang", choices=["vi", "en"], default="vi")
+    r_from.add_argument("--output", help="write here instead of stdout")
+    r_render = rsub.add_parser("render", help="render reports A and B from one canonical findings JSON")
+    r_render.add_argument("findings", help="canonical findings JSON")
+    r_render.add_argument("--out-dir", default=".", help="folder for <stem>.A-owner.md and <stem>.B-dev.md")
+    r_render.add_argument("--stem", help="file name stem (default: the app name)")
+    r_verify = rsub.add_parser("verify", help="check reports A and B against the findings JSON with plain code (no LLM)")
+    r_verify.add_argument("findings", help="canonical findings JSON")
+    r_verify.add_argument("--a", required=True, help="report A (owner) markdown")
+    r_verify.add_argument("--b", required=True, help="report B (developer) markdown")
+    r_verify.add_argument("--strict", action="store_true",
+                          help="also fail when a group mixes severities without a stated reason")
+    report_parser.set_defaults(func=report_cmd)
 
     prescan_parser = subparsers.add_parser(
         "prescan", help="emit raw pre-scan evidence JSON (thanhtra-pre-scan/v1)"

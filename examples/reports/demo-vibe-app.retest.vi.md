@@ -1,8 +1,8 @@
 # Báo cáo kiểm lại sau khi sửa
 
 - **Thư mục quét:** `demo-vibe-app`
-- **So với lần quét:** 2026-12-19T08:02:57.699263+00:00 (`2f702dedfd2d`)
-- **Thời điểm:** 2026-12-19T08:02:58.776759+00:00 (`4c7ee80abcb9`)
+- **So với lần quét:** 2026-12-19T08:23:13.170122+00:00 (`5f10b0905206`)
+- **Thời điểm:** 2026-12-19T08:23:33.606383+00:00 (`bb0c8ca031da`)
 
 ## Tóm tắt
 
@@ -10,7 +10,7 @@
 |---|---|---|---|---|---|
 | 7 | 0 | 0 | 0 | 0 | 7 |
 
-Đã sửa: lỗi không còn. Sửa một phần: cùng loại lỗi vẫn còn ở cùng file nhưng đã khác đi. Chưa sửa: vẫn y như cũ. Chưa đủ thông tin: lần quét mới không kiểm được chỗ này. Mới: lỗi chưa có ở lần trước.
+Đã sửa: lỗi không còn. Sửa một phần: cùng loại lỗi vẫn còn ở cùng file nhưng đã khác đi. Chưa sửa: vẫn y như cũ. Chưa đủ thông tin: chỉ đọc code thì chưa kết luận được (lý do ghi ở từng dòng). Mới: lỗi chưa có ở lần trước.
 
 | Mã | Mức | Luật | Vị trí | Trạng thái |
 |---|---|---|---|---|

@@ -98,9 +98,12 @@ STRINGS = {
         "recs": "Khuyến nghị (không tính là lỗi)",
         "partial": "Sửa một phần", "unknown": "Chưa đủ thông tin", "notfixed": "Chưa sửa",
         "unknown_why_rule": "luật này không chạy ở lần quét mới",
+        "unknown_why_config": "code vẫn như cũ; lỗi tuỳ cấu hình, cần ảnh chụp hoặc bản xuất cài đặt (trang quản trị, biến môi trường) để xác nhận đã xử lý",
+        "unknown_why_manual": "mục do AI đọc mã tìm ra, máy không tự quét lại được; cần đọc lại mã",
+        "reviewed": "(đọc lại)",
         "retest_title": "Báo cáo kiểm lại sau khi sửa", "retest_summary": "Tóm tắt", "total": "Tổng",
         "retest_need_prev": "Cần `--retest-of <JSON lần quét trước>` để làm báo cáo kiểm lại.",
-        "retest_legend": "Đã sửa: lỗi không còn. Sửa một phần: cùng loại lỗi vẫn còn ở cùng file nhưng đã khác đi. Chưa sửa: vẫn y như cũ. Chưa đủ thông tin: lần quét mới không kiểm được chỗ này. Mới: lỗi chưa có ở lần trước.",
+        "retest_legend": "Đã sửa: lỗi không còn. Sửa một phần: cùng loại lỗi vẫn còn ở cùng file nhưng đã khác đi. Chưa sửa: vẫn y như cũ. Chưa đủ thông tin: chỉ đọc code thì chưa kết luận được (lý do ghi ở từng dòng). Mới: lỗi chưa có ở lần trước.",
         "positioning": "Định vị",
     },
     "en": {
@@ -152,9 +155,12 @@ STRINGS = {
         "recs": "Recommendations (not counted as findings)",
         "partial": "Partly fixed", "unknown": "Not enough information", "notfixed": "Not fixed",
         "unknown_why_rule": "this rule did not run in the new scan",
+        "unknown_why_config": "the code is unchanged; this finding depends on configuration, so a screenshot or export of the settings (dashboard, environment) is needed to confirm it was handled",
+        "unknown_why_manual": "found by the AI code reading; the machine cannot re-check it, the code must be re-read",
+        "reviewed": "(re-read)",
         "retest_title": "Re-test report after fixes", "retest_summary": "Summary", "total": "Total",
         "retest_need_prev": "A re-test report needs `--retest-of <previous scan JSON>`.",
-        "retest_legend": "Fixed: the finding is gone. Partly fixed: the same kind of finding remains in the same file but has changed. Not fixed: unchanged. Not enough information: the new scan could not check this spot. New: not present last time.",
+        "retest_legend": "Fixed: the finding is gone. Partly fixed: the same kind of finding remains in the same file but has changed. Not fixed: unchanged. Not enough information: the code alone cannot settle it (the reason is on each row). New: not present last time.",
         "positioning": "Positioning",
     },
 }
@@ -401,18 +407,27 @@ def classify_retest(document: dict, certain: list[dict]) -> list[tuple[str, dict
 
     state: fixed | partial | notfixed | unknown | new. Partial = the old finding is gone
     but the same rule still reports something in the same file (e.g. fewer tables open).
-    Unknown = the rule did not run this time, or the file moved, so absence proves nothing.
+    Unknown = absence or presence proves nothing: the rule did not run this time ("rule"),
+    the finding depends on settings outside the code and is still in the code ("config"), or,
+    with a canonical findings document (``document['findings_doc']``), the finding came from
+    the AI reading and the machine cannot re-check it ("manual"). Items the document lists as
+    rejected (false positives) are left out on both sides.
     """
     prev = document.get("previous_scan") or {}
-    before = {finding_id(f): f for f in prev.get("certain_findings") or []}
-    now = {finding_id(f): f for f in certain}
+    fdoc = document.get("findings_doc") or {}
+    rejected = {r.get("id") for r in fdoc.get("rejected") or []}
+    before = {finding_id(f): f for f in prev.get("certain_findings") or [] if finding_id(f) not in rejected}
+    now = {finding_id(f): f for f in certain if finding_id(f) not in rejected}
     ev = document.get("evidence") or {}
     skipped = {r["rule_id"] for r in ev.get("rule_selection") or [] if not r.get("run")}
     rows: list[tuple[str, dict, str]] = []
     matched_new: set[str] = set()
     for fid, f in sorted(before.items()):
         if fid in now:
-            rows.append(("notfixed", f, ""))
+            if cat.confidence_of(now[fid]) == "config":
+                rows.append(("unknown", now[fid], "config"))
+            else:
+                rows.append(("notfixed", f, ""))
             continue
         same = [nid for nid, n in now.items() if nid not in before and nid not in matched_new
                 and n["rule_id"] == f["rule_id"]
@@ -427,6 +442,33 @@ def classify_retest(document: dict, certain: list[dict]) -> list[tuple[str, dict
     for nid, n in sorted(now.items()):
         if nid not in before and nid not in matched_new:
             rows.append(("new", n, ""))
+    for item in fdoc.get("findings") or []:
+        if item.get("id") in before or item.get("id") in now:
+            continue
+        path, _, line = str(item.get("location", "")).partition(":")
+        rows.append(("unknown", {"rule_id": item.get("rule", ""), "severity": item.get("severity", ""),
+                                 "path": path, "line": line, "title": item.get("id", ""), "_id": item.get("id")},
+                     "manual"))
+    # A re-read by the reviewer (``document['retest_review']``: id -> {state, note, ...}) settles
+    # rows the machine could not, and may add new items the machine did not see.
+    review = document.get("retest_review") or {}
+    if review:
+        out: list[tuple[str, dict, str]] = []
+        for state, f, note in rows:
+            rid = f.get("_id") or finding_id(f)
+            entry = review.get(rid)
+            if entry and entry.get("state") in RETEST_STATES and state in ("unknown", "notfixed", "fixed"):
+                out.append((entry["state"], f, "review:" + str(entry.get("note", ""))))
+            else:
+                out.append((state, f, note))
+        seen = {f.get("_id") or finding_id(f) for _, f, _ in out}
+        for rid, entry in review.items():
+            if rid not in seen and entry.get("state") in RETEST_STATES:
+                path, _, line = str(entry.get("location", "")).partition(":")
+                out.append((entry["state"], {"rule_id": entry.get("rule", ""), "severity": entry.get("severity", ""),
+                                             "path": path, "line": line, "title": rid, "_id": rid},
+                            "review:" + str(entry.get("note", ""))))
+        rows = out
     return rows
 
 
@@ -440,12 +482,14 @@ def _retest_table(w, t: dict, rows: list[tuple[str, dict, str]]) -> None:
     w("|---|---|---|---|---|")
     for state, f, note in rows:
         extra = ""
-        if state == "partial":
+        if note.startswith("review:"):
+            extra = f": {t['reviewed']} {note[7:]}" if note[7:] else ""
+        elif state == "partial":
             extra = f" (← `{note}`)"
         elif state == "unknown":
-            extra = f": {t['unknown_why_rule']}"
-        w(f"| `{finding_id(f)}` | {t['sev_names'].get(f['severity'], f['severity'])} | `{f['rule_id']}` | "
-          f"`{_cell(f['path'])}:{f.get('line', '')}` | {names[state]}{extra} |")
+            extra = ": " + t.get(f"unknown_why_{note}", t["unknown_why_rule"])
+        w(f"| `{f.get('_id') or finding_id(f)}` | {t['sev_names'].get(f['severity'], f['severity'])} | `{f['rule_id']}` | "
+          f"`{_cell(f['path'])}" + (f":{f['line']}" if f.get("line") else "") + f"` | {names[state]}{extra} |")
     w("")
 
 

@@ -60,6 +60,126 @@ class AppPathTest(unittest.TestCase):
             self.assertTrue(vibe.is_app_path(p), p)
 
 
+def _doc():
+    from thanhtra.core import findings_doc as fd
+
+    def f(i, g, sev, conf):
+        return {"id": i, "group": g, "rule": "IDOR", "severity": sev, "confidence": conf, "effort": "Nhỏ",
+                "location": "a.ts:1", "evidence": "e", "basis": "b", "fix": "x",
+                "acceptance": f"criterion for {i}", "machine_ids": [i]}
+    return {
+        "schema": fd.SCHEMA, "lang": "vi", "app": "demo",
+        "scope": {"commit": "abc", "thanhtra_version": "1.4.1", "checked_on": "2026-12-19",
+                  "files_in_scope": 10, "files_processed": 8, "files_skipped": [{"count": 2, "reason": "assets"}],
+                  "steps": [{"name": "scan", "status": "done", "note": ""}], "method": ["m"], "not_checked": []},
+        "groups": [
+            {"id": "G1", "title": "Config issue", "severity": "CRITICAL", "confidence": "config", "effort": "Vừa",
+             "consequence": "c", "fix": "x"},
+            {"id": "G2", "title": "Evident issue", "severity": "HIGH", "confidence": "evident", "effort": "Nhỏ",
+             "consequence": "c", "fix": "x"},
+        ],
+        "findings": [f("TT-aaaaa1", "G1", "CRITICAL", "config"), f("TT-aaaaa2", "G2", "HIGH", "evident"),
+                     f("TT-aaaaa3", "G2", "HIGH", "evident")],
+        "rejected": [{"id": "TT-bbbbb1", "rule": "IDOR", "location": "b.ts:2", "reason": "by design"}],
+        "internal_notes": ["seeded bench copy"],
+    }
+
+
+class FindingsDocVerifyTest(unittest.TestCase):
+    def setUp(self):
+        from thanhtra.core import findings_doc as fd
+        self.fd = fd
+        self.doc = _doc()
+        self.a = fd.render_owner_doc(self.doc)
+        self.b = fd.render_dev_doc(self.doc)
+
+    def problems(self, a=None, b=None, doc=None):
+        return self.fd.verify(doc or self.doc, self.a if a is None else a, self.b if b is None else b, strict=True)
+
+    def test_rendered_pair_passes(self):
+        self.assertEqual(self.problems(), [])
+        self.assertIn("3 mục kỹ thuật, gộp thành 2 nhóm vấn đề", self.a)
+        self.assertIn("1 vấn đề phụ thuộc cấu hình, trong đó 1 nghiêm trọng", self.a)
+        self.assertNotIn("seeded bench copy", self.a + self.b)
+
+    def test_missing_and_unknown_ids(self):
+        self.assertTrue(any("report A is missing finding TT-aaaaa3" in p
+                            for p in self.problems(a=self.a.replace("TT-aaaaa3", "TT-cccccc"))))
+        self.assertTrue(any("not a finding" in p for p in self.problems(a=self.a + "\nTT-bbbbb1\n")))
+
+    def test_wrong_tally_and_config_count(self):
+        bad = self.a.replace("| 🟠 Cao | 1 |", "| 🟠 Cao | 2 |").replace("1 vấn đề phụ thuộc", "2 vấn đề phụ thuộc")
+        ps = self.problems(a=bad)
+        self.assertTrue(any("says 2 HIGH" in p for p in ps))
+        self.assertTrue(any("configuration-dependent" in p for p in ps))
+
+    def test_internal_note_and_secret_leak(self):
+        ps = self.problems(b=self.b + "\n> Ghi chú nội bộ: x\nkey sk_live_" + "a1B2" * 6 + "\n")
+        self.assertTrue(any("internal marker" in p for p in ps))
+        self.assertTrue(any("unmasked secret" in p for p in ps))
+
+    def test_group_mapping_and_acceptance(self):
+        doc = _doc()
+        doc["findings"][1]["severity"] = "CRITICAL"          # group G2 says HIGH
+        doc["findings"][2]["acceptance"] = ""
+        doc["findings"][0]["group"] = "G9"
+        ps = self.problems(doc=doc)
+        self.assertTrue(any("unknown group" in p for p in ps))
+        self.assertTrue(any("has no acceptance" in p for p in ps))
+        self.assertTrue(any("severity HIGH != worst" in p for p in ps))
+        self.assertTrue(any("mixes severities" in p for p in ps))
+
+    def test_duplicate_id_and_scope_arithmetic(self):
+        doc = _doc()
+        doc["findings"][2]["id"] = "TT-aaaaa2"
+        doc["scope"]["files_processed"] = 9
+        ps = self.problems(doc=doc)
+        self.assertTrue(any("duplicate finding id" in p for p in ps))
+        self.assertTrue(any("scope: processed" in p for p in ps))
+
+
+class RetestWithFindingsDocTest(unittest.TestCase):
+    def test_rejected_dropped_config_unknown_manual_and_review(self):
+        rls = {"rule_id": "SUPABASE-RLS", "severity": "CRITICAL", "path": "m.sql", "line": 1, "tier": "certain",
+               "title": "Table `public.a` is created without `enable row level security` in any SQL file"}
+        fp = {"rule_id": "IDOR", "severity": "HIGH", "path": "like.ts", "line": 3, "tier": "certain", "title": "like"}
+        fid = report.finding_id
+        doc = {"previous_scan": {"certain_findings": [rls, fp]},
+               "findings_doc": {"rejected": [{"id": fid(fp)}],
+                                "findings": [{"id": fid(rls), "rule": "SUPABASE-RLS", "severity": "CRITICAL",
+                                              "location": "m.sql:1"},
+                                             {"id": "TT-abc123", "rule": "IDOR", "severity": "HIGH",
+                                              "location": "drafts.ts:19"},
+                                             {"id": "TT-abc124", "rule": "IDOR", "severity": "HIGH",
+                                              "location": "msg.ts:22"}]},
+               "retest_review": {"TT-abc124": {"state": "fixed", "note": "now checks participants"},
+                                 "TT-def456": {"state": "new", "rule": "IDOR", "severity": "HIGH",
+                                               "location": "x.ts:1", "note": "new route"}}}
+        rows = report.classify_retest(doc, [rls, fp])
+        states = {(f.get("_id") or fid(f)): (st, note) for st, f, note in rows}
+        self.assertNotIn(fid(fp), states)
+        self.assertEqual(states[fid(rls)], ("unknown", "config"))
+        self.assertEqual(states["TT-abc123"], ("unknown", "manual"))
+        self.assertEqual(states["TT-abc124"][0], "fixed")
+        self.assertEqual(states["TT-def456"][0], "new")
+
+
+class FindingsDocFromScanTest(unittest.TestCase):
+    def test_from_scan_renders_and_verifies(self):
+        from thanhtra.core import findings_doc as fd
+        f1 = {"rule_id": "IDOR", "severity": "HIGH", "path": "app/api/n/[id]/route.ts", "line": 4, "tier": "certain",
+              "title": "Record is loaded by the id from the URL", "evidence": "findUnique({ where: { id } })"}
+        f2 = {"rule_id": "SUPABASE-RLS", "severity": "CRITICAL", "path": "supabase/m.sql", "line": 1, "tier": "certain",
+              "title": "Table `public.notes` is created without `enable row level security` in any SQL file"}
+        scan = {"root": "/x/demo", "generated_at": "2026-12-19T00:00:00", "summary": {},
+                "evidence": {"file_count": 12, "scope": {"commit": "abcdef1234567"},
+                             "certain_findings": [f1, f2], "suspect_findings": []}}
+        doc = fd.build_from_scan(scan, "vi")
+        self.assertEqual({g["confidence"] for g in doc["groups"]}, {"evident", "config"})
+        a, b = fd.render_owner_doc(doc), fd.render_dev_doc(doc)
+        self.assertEqual(fd.verify(doc, a, b, strict=True), [])
+
+
 if __name__ == "__main__":
     unittest.main()
 
