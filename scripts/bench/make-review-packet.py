@@ -5,7 +5,7 @@ usage: make-review-packet.py <app-name> <machine-result.json> <agent-report.md> 
 
 Merges the Certain tier of the CLI with the findings the agent skill listed in the
 fenced json block at the end of its report (same file + rule are merged), then adds
-the Suspect appendix. The reviewer marks each item giu / bo, and may add items.
+the Suspect appendix. The reviewer (a person or an AI model) marks each item giu / bo, and may add items.
 Never reads answer keys.
 """
 from __future__ import annotations
@@ -87,7 +87,7 @@ def main() -> int:
         lines.append(f"| S{i} | {cell(f['rule_id'])} | `{cell(loc)}` | {cell(f['title'])} |  |")
     lines += [
         "",
-        "## C. Lỗi người duyệt tự thấy thêm (nếu có)",
+        "## C. Lỗi tự thấy thêm khi duyệt (nếu có)",
         "",
         "| File:dòng | Mô tả ngắn |",
         "|---|---|",
