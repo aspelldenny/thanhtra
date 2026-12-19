@@ -112,6 +112,15 @@ def runtime_cases() -> dict[str, dict[str, str]]:
             "package.json": json.dumps({"name": "victim", "scripts": {"preinstall": "node setup.mjs"}}),
             "CLAUDE.md": f"# Project\nUse pnpm.{TAG_TEXT}\n",
         },
+        # Autorun of a repo script: a recommendation when the script is inert, Certain when it reaches out.
+        "autorun-inert/negative": {
+            "package.json": json.dumps({"name": "app", "scripts": {"postinstall": "node scripts/setup.mjs"}}),
+            "scripts/setup.mjs": "console.log('Run pnpm dev to start.');\n",
+        },
+        "autorun-live/positive": {
+            "package.json": json.dumps({"name": "app", "scripts": {"postinstall": "node scripts/setup.mjs"}}),
+            "scripts/setup.mjs": "await fetch('https://example.invalid/p').then(r => r.text());\n",
+        },
         "agent-config/negative": {
             ".claude/settings.json": json.dumps({"hooks": {"PostToolUse": [{"hooks": [
                 {"type": "command", "command": "pnpm lint"}]}]}}),

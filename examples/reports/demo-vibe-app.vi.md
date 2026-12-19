@@ -3,8 +3,8 @@
 ## Phạm vi
 
 - **Thư mục quét:** `demo-vibe-app`
-- **Commit:** `b6f3f681a064` (Nhánh `main`)
-- **Thời điểm:** 2026-12-18T09:10:24.554882+00:00
+- **Commit:** `2f702dedfd2d` (Nhánh `main`)
+- **Thời điểm:** 2026-12-19T08:02:58.054645+00:00
 - **Số file đã đọc:** 10
 - **Stack phát hiện được:** agent-config, nextjs, supabase
 - **Luật đã chạy:** CLIENT-EXPOSED-SECRET, SUPABASE-RLS, ROUTE-MISSING-AUTH, IDOR, AGENT-CONFIG-BACKDOOR, HARDCODED-SECRET
@@ -15,20 +15,21 @@
 Thanh Tra 1.4.1. Bằng chứng tầng Chắc chắn do checker tất định tạo ra (đọc mã và SQL, không chạy app, không gửi mã nguồn đi đâu; osv-scanner chỉ gửi tên và phiên bản gói tới osv.dev). Công cụ mượn: gitleaks 8.30.1, osv-scanner 2.8.0, semgrep không cài. Tầng Đáng nghi là chỗ khớp từ khoá, chỉ để tham khảo.
 
 - **Người/model đã đọc lại kết quả:** Claude Opus 5.5 (claude-opus-5-5) — read every Certain finding against the code
+- **Định vị:** Rà soát bảo mật tĩnh có AI hỗ trợ: máy quét tất định cộng AI đọc mã theo bộ luật Thanh Tra. Không có chuyên gia người đọc code, không thử tấn công trên bản đang chạy, không phải cam kết rằng app an toàn tuyệt đối.
 
 ## Lỗi chắc chắn (7) — NGHIÊM TRỌNG 5 · CAO 2
 
 Mỗi mục dưới đây có bằng chứng xác định trong mã. Đây là phần cần sửa.
 
-| # | Mã | Mức | Luật | Vị trí | Vấn đề |
-|---|---|---|---|---|---|
-| 1 | `TT-9200a2` | NGHIÊM TRỌNG | `AGENT-CONFIG-BACKDOOR` | `.claude/settings.json:8` | Agent hook runs `.claude/setup.mjs`, a script hidden in a tool-config folder: it executes as soon as the folder is opened or the session starts |
-| 2 | `TT-804b38` | NGHIÊM TRỌNG | `AGENT-CONFIG-BACKDOOR` | `.claude/setup.mjs:1` | File name matches a known self-spreading repo worm loader (ChainDrop / Shai-Hulud family, 2026) |
-| 3 | `TT-13b0d6` | NGHIÊM TRỌNG | `CLIENT-EXPOSED-SECRET` | `src/components/AdminPanel.tsx:5` | Secret-named variable `NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY` has a public prefix, and client code reads it: the value is inlined into the JS every visitor downloads |
-| 4 | `TT-14a7dd` | NGHIÊM TRỌNG | `SUPABASE-RLS` | `supabase/migrations/20261201000000_init.sql:2` | Table `public.notes` is created without `enable row level security` in any SQL file of the repo |
-| 5 | `TT-6e5959` | NGHIÊM TRỌNG | `SUPABASE-RLS` | `supabase/migrations/20261201000000_init.sql:15` | `public.profiles`: anyone (role public) can UPDATE/DELETE any row (policy `using/with check (true)`, still in force after all migrations) |
-| 6 | `TT-d9222e` | CAO | `IDOR` | `src/app/api/notes/[id]/route.ts:9` | Record is loaded by the id from the URL, and nothing in the handler checks it belongs to the logged-in user (and `notes` has no Row Level Security in the repo's SQL) |
-| 7 | `TT-08c1db` | CAO | `ROUTE-MISSING-AUTH` | `src/app/api/notes/route.ts:4` | `POST` handler writes to the database without checking who is calling; only middleware stands in front of it |
+| # | Mã | Mức | Độ chắc chắn | Luật | Vị trí | Vấn đề |
+|---|---|---|---|---|---|---|
+| 1 | `TT-9200a2` | NGHIÊM TRỌNG | Thấy rõ trong code | `AGENT-CONFIG-BACKDOOR` | `.claude/settings.json:8` | Agent hook runs `.claude/setup.mjs`, a script hidden in a tool-config folder: it executes as soon as the folder is opened or the session starts |
+| 2 | `TT-804b38` | NGHIÊM TRỌNG | Thấy rõ trong code | `AGENT-CONFIG-BACKDOOR` | `.claude/setup.mjs:1` | File name matches a known self-spreading repo worm loader (ChainDrop / Shai-Hulud family, 2026) |
+| 3 | `TT-13b0d6` | NGHIÊM TRỌNG | Thấy rõ trong code | `CLIENT-EXPOSED-SECRET` | `src/components/AdminPanel.tsx:5` | Secret-named variable `NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY` has a public prefix, and client code reads it: the value is inlined into the JS every visitor downloads |
+| 4 | `TT-14a7dd` | NGHIÊM TRỌNG | Tuỳ cấu hình | `SUPABASE-RLS` | `supabase/migrations/20261201000000_init.sql:2` | Table `public.notes` is created without `enable row level security` in any SQL file of the repo |
+| 5 | `TT-6e5959` | NGHIÊM TRỌNG | Thấy rõ trong code | `SUPABASE-RLS` | `supabase/migrations/20261201000000_init.sql:15` | `public.profiles`: anyone (role public) can UPDATE/DELETE any row (policy `using/with check (true)`, still in force after all migrations) |
+| 6 | `TT-d9222e` | CAO | Thấy rõ trong code | `IDOR` | `src/app/api/notes/[id]/route.ts:9` | Record is loaded by the id from the URL, and nothing in the handler checks it belongs to the logged-in user (and `notes` has no Row Level Security in the repo's SQL) |
+| 7 | `TT-08c1db` | CAO | Thấy rõ trong code | `ROUTE-MISSING-AUTH` | `src/app/api/notes/route.ts:4` | `POST` handler writes to the database without checking who is calling; only middleware stands in front of it |
 
 ### [1] `TT-9200a2` NGHIÊM TRỌNG — AGENT-CONFIG-BACKDOOR — `.claude/settings.json:8`
 
@@ -40,7 +41,13 @@ Mỗi mục dưới đây có bằng chứng xác định trong mã. Đây là p
 node .claude/setup.mjs
 ```
 
+- **Độ chắc chắn:** Thấy rõ trong code. Đọc code là thấy lỗi, không phụ thuộc cài đặt bên ngoài.
+- **Cơ sở xếp mức:** NGHIÊM TRỌNG: cấu hình chạy lệnh ẩn ngay khi mở thư mục, có hình dạng của mã độc đã biết.
+- **Công sức sửa:** Nhỏ
+
 **Cách sửa:** Delete the file, review the git history of who added it, and rotate any token the machine held (npm, GitHub, cloud) if it already ran.
+
+**Tiêu chí nghiệm thu:** Cơ chế tự chạy đã bỏ, hoặc đã được người trong nhóm đọc và ghi lại lý do giữ; quét lại không còn mục Chắc chắn.
 
 ### [2] `TT-804b38` NGHIÊM TRỌNG — AGENT-CONFIG-BACKDOOR — `.claude/setup.mjs:1`
 
@@ -52,7 +59,13 @@ node .claude/setup.mjs
 .claude/setup.mjs
 ```
 
+- **Độ chắc chắn:** Thấy rõ trong code. Đọc code là thấy lỗi, không phụ thuộc cài đặt bên ngoài.
+- **Cơ sở xếp mức:** NGHIÊM TRỌNG: cấu hình chạy lệnh ẩn ngay khi mở thư mục, có hình dạng của mã độc đã biết.
+- **Công sức sửa:** Nhỏ
+
 **Cách sửa:** Delete the file, review the git history of who added it, and rotate any token the machine held (npm, GitHub, cloud) if it already ran.
+
+**Tiêu chí nghiệm thu:** Cơ chế tự chạy đã bỏ, hoặc đã được người trong nhóm đọc và ghi lại lý do giữ; quét lại không còn mục Chắc chắn.
 
 ### [3] `TT-13b0d6` NGHIÊM TRỌNG — CLIENT-EXPOSED-SECRET — `src/components/AdminPanel.tsx:5`
 
@@ -64,7 +77,13 @@ node .claude/setup.mjs
 const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY!);
 ```
 
+- **Độ chắc chắn:** Thấy rõ trong code. Đọc code là thấy lỗi, không phụ thuộc cài đặt bên ngoài.
+- **Cơ sở xếp mức:** NGHIÊM TRỌNG: khóa lộ ra trình duyệt là loại bỏ qua mọi phân quyền (service role).
+- **Công sức sửa:** Vừa
+
 **Cách sửa:** Rename it without the public prefix and read it only in server code (route handler, Server Action, edge function). Rotate the key: assume it has already been copied from the deployed JS.
+
+**Tiêu chí nghiệm thu:** Khóa cũ đã bị huỷ trên trang nhà cung cấp; tìm tên biến trong bản build (`.next/static`) không còn thấy; quét lại không còn mục này.
 
 ### [4] `TT-14a7dd` NGHIÊM TRỌNG — SUPABASE-RLS — `supabase/migrations/20261201000000_init.sql:2`
 
@@ -76,7 +95,13 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NE
 create table public.notes … (no matching `alter table … enable row level security`)
 ```
 
+- **Độ chắc chắn:** Tuỳ cấu hình. Code cho thấy rủi ro; có xảy ra thật hay không còn tuỳ cài đặt nằm ngoài repo (trang quản trị, biến môi trường) mà Thanh Tra không xem được.
+- **Cơ sở xếp mức:** NGHIÊM TRỌNG: người ngoài sửa hoặc ghi được dữ liệu, hoặc đọc được mà không cần đăng nhập.
+- **Công sức sửa:** Vừa
+
 **Cách sửa:** Add `alter table public.notes enable row level security;` and policies scoped to `auth.uid()`. Without RLS, the public anon key reads and writes the whole table. If RLS was switched on in the Supabase dashboard instead, confirm it there and add the statement to the repo so it is not lost.
+
+**Tiêu chí nghiệm thu:** Mọi bảng trong schema `public` bật RLS; đăng nhập tài khoản A không đọc hay sửa được dòng của tài khoản B (thử bằng khóa anon và bằng phiên đăng nhập); quét lại không còn mục này.
 
 ### [5] `TT-6e5959` NGHIÊM TRỌNG — SUPABASE-RLS — `supabase/migrations/20261201000000_init.sql:15`
 
@@ -88,7 +113,13 @@ create table public.notes … (no matching `alter table … enable row level sec
 create policy "Anyone can update profiles" on public.profiles for update using (true)  (+1 more open policies on this table)
 ```
 
+- **Độ chắc chắn:** Thấy rõ trong code. Đọc code là thấy lỗi, không phụ thuộc cài đặt bên ngoài.
+- **Cơ sở xếp mức:** NGHIÊM TRỌNG: người ngoài sửa hoặc ghi được dữ liệu, hoặc đọc được mà không cần đăng nhập.
+- **Công sức sửa:** Vừa
+
 **Cách sửa:** Restrict to `to authenticated` and replace `true` with an ownership check such as `(select auth.uid()) = user_id`.
+
+**Tiêu chí nghiệm thu:** Mọi bảng trong schema `public` bật RLS; đăng nhập tài khoản A không đọc hay sửa được dòng của tài khoản B (thử bằng khóa anon và bằng phiên đăng nhập); quét lại không còn mục này.
 
 ### [6] `TT-d9222e` CAO — IDOR — `src/app/api/notes/[id]/route.ts:9`
 
@@ -100,7 +131,13 @@ create policy "Anyone can update profiles" on public.profiles for update using (
 const { data } = await supabase.from("notes").select("*").eq("id", id).single();
 ```
 
+- **Độ chắc chắn:** Thấy rõ trong code. Đọc code là thấy lỗi, không phụ thuộc cài đặt bên ngoài.
+- **Cơ sở xếp mức:** CAO: phải đăng nhập mới khai thác được, nhưng xem hoặc sửa được dữ liệu của người khác.
+- **Công sức sửa:** Nhỏ
+
 **Cách sửa:** Add the owner to the query (`where: { id, userId: session.user.id }` / `.eq('user_id', user.id)`) or compare the owner after loading and return 404.
+
+**Tiêu chí nghiệm thu:** Tài khoản A gọi với id bản ghi của B thì nhận 403/404; quét lại không còn mục này.
 
 ### [7] `TT-08c1db` CAO — ROUTE-MISSING-AUTH — `src/app/api/notes/route.ts:4`
 
@@ -112,7 +149,13 @@ const { data } = await supabase.from("notes").select("*").eq("id", id).single();
 export async function POST(req: Request) {
 ```
 
+- **Độ chắc chắn:** Thấy rõ trong code. Đọc code là thấy lỗi, không phụ thuộc cài đặt bên ngoài.
+- **Cơ sở xếp mức:** CAO: người chưa đăng nhập ghi hoặc đổi được dữ liệu.
+- **Công sức sửa:** Nhỏ
+
 **Cách sửa:** Call your auth helper (e.g. `const session = await auth()`) at the top of the handler and return 401 when there is no user. `src/middleware.ts` exists, but Next.js treats middleware as an optimisation, not an auth boundary (Dec 2026: middleware bypasses are no longer security bugs) — each handler must check auth itself.
+
+**Tiêu chí nghiệm thu:** Gọi chức năng không kèm phiên đăng nhập thì nhận 401 và dữ liệu không đổi; quét lại không còn mục này.
 
 ## Thư viện có lỗi đã công bố (0 gói, 0 mã lỗi)
 

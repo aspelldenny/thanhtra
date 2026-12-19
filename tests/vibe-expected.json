@@ -227,6 +227,21 @@
     {
       "name": "starter-noise/negative",
       "_planted": "supabase-demo local key, PASSWORD feature flags, next-safe-action authActionClient, public blog comments with author_id"
+    },
+    {
+      "name": "autorun-inert/negative",
+      "_planted": "postinstall runs a script that only prints: recommendation (suspect), not Certain"
+    },
+    {
+      "name": "autorun-live/positive",
+      "certain_count": 1,
+      "_planted": "postinstall runs a script that calls the network",
+      "must_find": [
+        {
+          "rule_id": "AGENT-CONFIG-BACKDOOR",
+          "file": "package.json"
+        }
+      ]
     }
   ]
 }

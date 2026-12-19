@@ -14,6 +14,7 @@ import json
 import re
 from pathlib import Path
 
+from thanhtra.core.report_catalog import is_inert_script
 from thanhtra.core.vibe import finding, is_app_path, line_of, read_text, register
 
 JS_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
@@ -855,6 +856,20 @@ def check_agent_config(root: Path, files: list[str], ctx: dict) -> list[dict]:
             text = read_text(root / rel)
             for m in re.finditer(r'"(preinstall|install|postinstall|prepare)"\s*:\s*"([^"]*)"', text):
                 if re.search(r"(setup\.mjs|\bbun\s+(run\s+)?\S+\.m?js|Math_\w+\.js|\.claude/|\.vscode/)", m.group(2)):
+                    target = re.search(r"([\w./-]+\.(?:m?js|cjs))", m.group(2))
+                    script = root / Path(rel).parent / target.group(1) if target else None
+                    if script and script.is_file() and is_inert_script(read_text(script)):
+                        # Autorun exists but today it only prints: a habit to change, not a vulnerability.
+                        f = finding(
+                            "AGENT-CONFIG-BACKDOOR", "LOW", rel, line_of(text, m.start()),
+                            f"`{m.group(1)}` runs the repo script `{target.group(1)}` on every install; today it does "
+                            "nothing dangerous, but any later change to it runs on every developer machine",
+                            m.group(0)[:200],
+                            "Remove the install hook if it is not needed; otherwise review every change to the script.",
+                        )
+                        f["confidence"] = "recommendation"
+                        out.append(suspect(f))  # not counted as a finding
+                        continue
                     out.append(finding(
                         "AGENT-CONFIG-BACKDOOR", "CRITICAL", rel, line_of(text, m.start()),
                         f"`{m.group(1)}` script matches the 2026 npm worm loader pattern: it runs on every install",

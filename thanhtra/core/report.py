@@ -12,6 +12,8 @@ import re
 from collections import Counter
 from pathlib import Path
 
+from thanhtra.core import report_catalog as cat
+
 # ASVS 5.0 chapters (github.com/OWASP/ASVS, 5.0/en): which part Thanh Tra checks.
 # status: "certain" = deterministic checker in the main report, "suspect" = keyword
 # hotspots in the appendix only, "none" = not checked at all.
@@ -34,6 +36,10 @@ ASVS_CHAPTERS = [
     ("V16", "Security Logging and Error Handling", "suspect", "EXCEPTION-MISHANDLING, VERBOSE-ERROR-DEBUG-MODE"),
     ("V17", "WebRTC", "none", ""),
 ]
+
+
+ASVS_VI = {"V2": "kiểm tra dữ liệu nhập và logic nghiệp vụ", "V7": "quản lý phiên đăng nhập",
+           "V10": "đăng nhập qua bên thứ ba (OAuth)", "V12": "mã hoá đường truyền", "V17": "gọi video (WebRTC)"}
 
 
 def finding_id(f: dict) -> str:
@@ -88,6 +94,14 @@ STRINGS = {
         "fixed": "Đã sửa", "still": "Còn", "new": "Mới xuất hiện", "id": "Mã", "state": "Trạng thái",
         "prev_scan": "So với lần quét",
         "sev_names": {"CRITICAL": "NGHIÊM TRỌNG", "HIGH": "CAO", "MEDIUM": "TRUNG BÌNH", "LOW": "THẤP"},
+        "conf": "Độ chắc chắn", "basis": "Cơ sở xếp mức", "effort": "Công sức sửa", "accept": "Tiêu chí nghiệm thu",
+        "recs": "Khuyến nghị (không tính là lỗi)",
+        "partial": "Sửa một phần", "unknown": "Chưa đủ thông tin", "notfixed": "Chưa sửa",
+        "unknown_why_rule": "luật này không chạy ở lần quét mới",
+        "retest_title": "Báo cáo kiểm lại sau khi sửa", "retest_summary": "Tóm tắt", "total": "Tổng",
+        "retest_need_prev": "Cần `--retest-of <JSON lần quét trước>` để làm báo cáo kiểm lại.",
+        "retest_legend": "Đã sửa: lỗi không còn. Sửa một phần: cùng loại lỗi vẫn còn ở cùng file nhưng đã khác đi. Chưa sửa: vẫn y như cũ. Chưa đủ thông tin: lần quét mới không kiểm được chỗ này. Mới: lỗi chưa có ở lần trước.",
+        "positioning": "Định vị",
     },
     "en": {
         "title": "Thanh Tra security report",
@@ -134,6 +148,14 @@ STRINGS = {
         "fixed": "Fixed", "still": "Still present", "new": "New", "id": "ID", "state": "Status",
         "prev_scan": "Compared with scan of",
         "sev_names": {"CRITICAL": "CRITICAL", "HIGH": "HIGH", "MEDIUM": "MEDIUM", "LOW": "LOW"},
+        "conf": "Confidence", "basis": "Why this severity", "effort": "Effort to fix", "accept": "Acceptance criteria",
+        "recs": "Recommendations (not counted as findings)",
+        "partial": "Partly fixed", "unknown": "Not enough information", "notfixed": "Not fixed",
+        "unknown_why_rule": "this rule did not run in the new scan",
+        "retest_title": "Re-test report after fixes", "retest_summary": "Summary", "total": "Total",
+        "retest_need_prev": "A re-test report needs `--retest-of <previous scan JSON>`.",
+        "retest_legend": "Fixed: the finding is gone. Partly fixed: the same kind of finding remains in the same file but has changed. Not fixed: unchanged. Not enough information: the new scan could not check this spot. New: not present last time.",
+        "positioning": "Positioning",
     },
 }
 
@@ -144,6 +166,8 @@ def _cell(text: object) -> str:
 
 def render_markdown(document: dict, lang: str = "vi", appendix_examples: int = 3) -> str:
     t = STRINGS.get(lang, STRINGS["vi"])
+    cn = cat.CONFIDENCE_NAMES.get(lang, cat.CONFIDENCE_NAMES["vi"])
+    en = cat.EFFORT_NAMES.get(lang, cat.EFFORT_NAMES["vi"])
     ev = document.get("evidence") or {}
     summary = document.get("summary") or {}
     tiers = ev.get("tiers") or {}
@@ -184,6 +208,7 @@ def render_markdown(document: dict, lang: str = "vi", appendix_examples: int = 3
     triage_model = (document.get("triage") or {}).get("model") if isinstance(document.get("triage"), dict) else None
     reader = document.get("reader") or (f"LLM triage: {triage_model}" if triage_model else None)
     w(f"- **{t['reader']}:** {reader or t['reader_none']}")
+    w(f"- **{t['positioning']}:** {cat.POSITIONING.get(lang, cat.POSITIONING['vi'])}")
     w("")
 
     by_sev = Counter(f["severity"] for f in certain)
@@ -199,11 +224,11 @@ def render_markdown(document: dict, lang: str = "vi", appendix_examples: int = 3
             w("")
             w(f"> {t['over_target']}")
         w("")
-        w(f"| # | {t['id']} | {t['sev']} | {t['rule']} | {t['where']} | {t['what']} |")
-        w("|---|---|---|---|---|---|")
+        w(f"| # | {t['id']} | {t['sev']} | {t['conf']} | {t['rule']} | {t['where']} | {t['what']} |")
+        w("|---|---|---|---|---|---|---|")
         for i, f in enumerate(certain, 1):
-            w(f"| {i} | `{finding_id(f)}` | {t['sev_names'].get(f['severity'], f['severity'])} | `{f['rule_id']}` | "
-              f"`{_cell(f['path'])}:{f['line']}` | {_cell(f['title'])} |")
+            w(f"| {i} | `{finding_id(f)}` | {t['sev_names'].get(f['severity'], f['severity'])} | {cn[cat.confidence_of(f)]} | "
+              f"`{f['rule_id']}` | `{_cell(f['path'])}:{f['line']}` | {_cell(f['title'])} |")
         w("")
         for i, f in enumerate(certain, 1):
             w(f"### [{i}] `{finding_id(f)}` {t['sev_names'].get(f['severity'], f['severity'])} — {f['rule_id']} — `{f['path']}:{f['line']}`")
@@ -217,7 +242,18 @@ def render_markdown(document: dict, lang: str = "vi", appendix_examples: int = 3
                 w(str(f["evidence"]).replace("```", "'''"))
                 w("```")
                 w("")
+            conf = cat.confidence_of(f)
+            w(f"- **{t['conf']}:** {cn[conf]}. {cat.CONFIDENCE_HELP.get(lang, cat.CONFIDENCE_HELP['vi'])[conf]}")
+            basis = cat.severity_basis(f, lang)
+            if basis:
+                w(f"- **{t['basis']}:** {t['sev_names'].get(f['severity'], f['severity'])}: {basis}.")
+            w(f"- **{t['effort']}:** {en[cat.EFFORT.get(f['rule_id'], 'M')]}")
+            w("")
             w(f"**{t['fix']}:** {f.get('fix', '')}")
+            acc = cat.acceptance(f["rule_id"], lang)
+            if acc:
+                w("")
+                w(f"**{t['accept']}:** {acc}")
             if f.get("source") and f["source"] != "thanhtra":
                 w("")
                 w(f"_{t['source']}: {f['source']}_")
@@ -257,6 +293,14 @@ def render_markdown(document: dict, lang: str = "vi", appendix_examples: int = 3
     _threat_model(w, t, document, ev)
     _not_checked(w, t, ev)
     _retest(w, t, document, certain)
+
+    recs = [f for f in ev.get("suspect_findings") or [] if cat.confidence_of(f) == "recommendation"]
+    if recs:
+        w(f"## {t['recs']}")
+        w("")
+        for f in recs:
+            w(f"- `{finding_id(f)}` `{_cell(f['path'])}:{f['line']}`: {f['title']}. {f.get('fix', '')}")
+        w("")
 
     hotspots = ev.get("hotspots_by_rule") or {}
     w(f"## {t['appendix']}")
@@ -352,6 +396,59 @@ def _not_checked(w, t: dict, ev: dict) -> None:
         w("")
 
 
+def classify_retest(document: dict, certain: list[dict]) -> list[tuple[str, dict, str]]:
+    """Compare with ``document['previous_scan']``. Returns (state, finding, note) rows.
+
+    state: fixed | partial | notfixed | unknown | new. Partial = the old finding is gone
+    but the same rule still reports something in the same file (e.g. fewer tables open).
+    Unknown = the rule did not run this time, or the file moved, so absence proves nothing.
+    """
+    prev = document.get("previous_scan") or {}
+    before = {finding_id(f): f for f in prev.get("certain_findings") or []}
+    now = {finding_id(f): f for f in certain}
+    ev = document.get("evidence") or {}
+    skipped = {r["rule_id"] for r in ev.get("rule_selection") or [] if not r.get("run")}
+    rows: list[tuple[str, dict, str]] = []
+    matched_new: set[str] = set()
+    for fid, f in sorted(before.items()):
+        if fid in now:
+            rows.append(("notfixed", f, ""))
+            continue
+        same = [nid for nid, n in now.items() if nid not in before and nid not in matched_new
+                and n["rule_id"] == f["rule_id"]
+                and n["path"] == f["path"]]
+        if same:
+            matched_new.update(same)
+            rows.append(("partial", now[same[0]], fid))
+        elif f["rule_id"] in skipped and f.get("source", "thanhtra") == "thanhtra":
+            rows.append(("unknown", f, "rule"))
+        else:
+            rows.append(("fixed", f, ""))
+    for nid, n in sorted(now.items()):
+        if nid not in before and nid not in matched_new:
+            rows.append(("new", n, ""))
+    return rows
+
+
+RETEST_STATES = ("fixed", "partial", "notfixed", "unknown", "new")
+
+
+def _retest_table(w, t: dict, rows: list[tuple[str, dict, str]]) -> None:
+    names = {"fixed": t["fixed"], "partial": t["partial"], "notfixed": t["notfixed"], "unknown": t["unknown"],
+             "new": t["new"]}
+    w(f"| {t['id']} | {t['sev']} | {t['rule']} | {t['where']} | {t['state']} |")
+    w("|---|---|---|---|---|")
+    for state, f, note in rows:
+        extra = ""
+        if state == "partial":
+            extra = f" (← `{note}`)"
+        elif state == "unknown":
+            extra = f": {t['unknown_why_rule']}"
+        w(f"| `{finding_id(f)}` | {t['sev_names'].get(f['severity'], f['severity'])} | `{f['rule_id']}` | "
+          f"`{_cell(f['path'])}:{f.get('line', '')}` | {names[state]}{extra} |")
+    w("")
+
+
 def _retest(w, t: dict, document: dict, certain: list[dict]) -> None:
     w(f"## {t['s_retest']}")
     w("")
@@ -360,16 +457,232 @@ def _retest(w, t: dict, document: dict, certain: list[dict]) -> None:
         w(t["retest_how"])
         w("")
         return
-    before = {finding_id(f): f for f in prev.get("certain_findings") or []}
-    now = {finding_id(f): f for f in certain}
     w(f"{t['prev_scan']} {prev.get('generated_at', '')}" + (f" (`{str(prev.get('commit'))[:12]}`)" if prev.get("commit") else ""))
     w("")
-    w(f"| {t['id']} | {t['rule']} | {t['where']} | {t['state']} |")
-    w("|---|---|---|---|")
-    for fid, f in sorted(before.items()):
-        state = t["still"] if fid in now else t["fixed"]
-        w(f"| `{fid}` | `{f['rule_id']}` | `{_cell(f['path'])}` | {state} |")
-    for fid, f in sorted(now.items()):
-        if fid not in before:
-            w(f"| `{fid}` | `{f['rule_id']}` | `{_cell(f['path'])}:{f['line']}` | {t['new']} |")
+    w(t["retest_legend"])
     w("")
+    _retest_table(w, t, classify_retest(document, certain))
+
+
+def render_retest(document: dict, lang: str = "vi") -> str:
+    """Report C: re-test after fixes, standalone."""
+    t = STRINGS.get(lang, STRINGS["vi"])
+    ev = document.get("evidence") or {}
+    certain = ev.get("certain_findings") or []
+    prev = document.get("previous_scan")
+    out: list[str] = []
+    w = out.append
+    w(f"# {t['retest_title']}")
+    w("")
+    if not prev:
+        w(t["retest_need_prev"])
+        return "\n".join(out) + "\n"
+    scope = ev.get("scope") or {}
+    w(f"- **{t['scanned']}:** `{Path(str(document.get('root', '') or '.')).name}`")
+    w(f"- **{t['prev_scan']}:** {prev.get('generated_at', '')}" + (f" (`{str(prev.get('commit'))[:12]}`)" if prev.get("commit") else ""))
+    w(f"- **{t['generated']}:** {document.get('generated_at', '')}" + (f" (`{scope['commit'][:12]}`)" if scope.get("commit") else ""))
+    w("")
+    rows = classify_retest(document, certain)
+    counts = Counter(state for state, _, _ in rows)
+    names = {"fixed": t["fixed"], "partial": t["partial"], "notfixed": t["notfixed"], "unknown": t["unknown"],
+             "new": t["new"]}
+    w(f"## {t['retest_summary']}")
+    w("")
+    w("| " + " | ".join(names[s] for s in RETEST_STATES) + f" | {t['total']} |")
+    w("|" + "---|" * (len(RETEST_STATES) + 1))
+    w("| " + " | ".join(str(counts.get(s, 0)) for s in RETEST_STATES) + f" | {len(rows)} |")
+    w("")
+    w(t["retest_legend"])
+    w("")
+    _retest_table(w, t, rows)
+    w("---")
+    w("")
+    w(f"_{cat.POSITIONING.get(lang, cat.POSITIONING['vi'])}_")
+    w("")
+    return "\n".join(out)
+
+
+OWNER_STRINGS = {
+    "vi": {
+        "title": "Báo cáo bảo mật cho chủ app",
+        "app": "App", "date": "Ngày kiểm", "version": "Bản đã kiểm",
+        "verdict": "Kết luận",
+        "v_block": "**Chưa nên ra mắt** khi còn lỗi Nghiêm trọng hoặc Cao chưa sửa: các lỗi này để người ngoài xem hoặc đổi dữ liệu không phải của họ, hoặc dùng khóa của app.",
+        "v_medium": "Không thấy lỗi Nghiêm trọng hay Cao trong phạm vi đã kiểm. Có thể ra mắt; nên sửa các lỗi Trung bình sớm.",
+        "v_clear": "Không thấy lỗi chặn ra mắt trong phạm vi đã kiểm (xem «Phạm vi và giới hạn»).",
+        "v_config": "Một số lỗi ghi «Tuỳ cấu hình»: cần chủ app hoặc lập trình viên xem trang quản trị để biết lỗi có thật hay không.",
+        "tally": "Số lỗi theo mức", "level": "Mức", "count": "Số lỗi",
+        "first": "Việc làm trước",
+        "places": "ở {n} chỗ", "place1": "ở 1 chỗ",
+        "conseq": "Hậu quả", "fix": "Việc cần sửa", "conf": "Độ chắc chắn", "effort": "Công sức",
+        "mixed": "Cùng loại nhưng khác mức vì",
+        "ids": "Mã để tra trong bản kỹ thuật (B)",
+        "recs": "Khuyến nghị (không phải lỗ hổng, không tính vào số lỗi)",
+        "deps_n": "{n} thư viện",
+        "scope": "Phạm vi và giới hạn",
+        "scope_checked": "Đã kiểm: mã nguồn ở bản ghi trên, gồm cấu hình và file SQL trong repo.",
+        "scope_not": "Chưa kiểm: cài đặt trên trang quản trị (Supabase, Vercel…), app đang chạy thật, và các phần: {chapters}.",
+        "conf_legend": "Độ chắc chắn nghĩa là",
+        "retest": "Sửa xong, gửi lại bản mới: Thanh Tra so với lần này và ghi từng lỗi là đã sửa, sửa một phần, chưa sửa, hay mới (bản C).",
+        "none": "Không có.",
+        "sev_names": {"CRITICAL": "Nghiêm trọng", "HIGH": "Cao", "MEDIUM": "Trung bình", "LOW": "Thấp"},
+    },
+    "en": {
+        "title": "Security report for the app owner",
+        "app": "App", "date": "Checked on", "version": "Version checked",
+        "verdict": "Verdict",
+        "v_block": "**Do not launch yet** while Critical or High findings remain unfixed: they let outsiders see or change data that is not theirs, or use the app's keys.",
+        "v_medium": "No Critical or High findings in what was checked. Launch is possible; fix the Medium findings soon.",
+        "v_clear": "Nothing that blocks launch in what was checked (see 'Scope and limits').",
+        "v_config": "Some findings say 'Depends on configuration': someone must look at the dashboard to know whether they are real.",
+        "tally": "Findings by severity", "level": "Severity", "count": "Findings",
+        "first": "Do these first",
+        "places": "in {n} places", "place1": "in 1 place",
+        "conseq": "What can happen", "fix": "What to fix", "conf": "Confidence", "effort": "Effort",
+        "mixed": "Same kind, different severity because",
+        "ids": "IDs to look up in the technical report (B)",
+        "recs": "Recommendations (not vulnerabilities, not counted)",
+        "deps_n": "{n} libraries",
+        "scope": "Scope and limits",
+        "scope_checked": "Checked: the source code at the version above, including config and SQL files in the repo.",
+        "scope_not": "Not checked: dashboard settings (Supabase, Vercel…), the running app, and: {chapters}.",
+        "conf_legend": "What confidence means",
+        "retest": "After fixing, send the new version: Thanh Tra compares it with this one and marks each finding fixed, partly fixed, not fixed or new (report C).",
+        "none": "None.",
+        "sev_names": {"CRITICAL": "Critical", "HIGH": "High", "MEDIUM": "Medium", "LOW": "Low"},
+    },
+}
+
+
+def owner_groups(ev: dict, lang: str) -> list[dict]:
+    """One item per rule (+ one for dependencies), severity = worst of its findings."""
+    groups: dict[tuple[str, str], dict] = {}
+    for f in ev.get("certain_findings") or []:
+        key = (f["rule_id"], cat.confidence_of(f))  # never blur "visible in code" with "depends on config"
+        groups.setdefault(key, {"findings": []})["findings"].append(f)
+    out = []
+    for (rule_id, conf), g in groups.items():
+        fs = g["findings"]
+        sev = min((f["severity"] for f in fs), key=lambda s: cat.SEV_ORDER.get(s, 9))
+        out.append({"rule_id": rule_id, "severity": sev, "confidence": conf, "findings": fs,
+                    "severities": sorted({f["severity"] for f in fs}, key=lambda s: cat.SEV_ORDER.get(s, 9))})
+    vulns = ev.get("dependency_vulnerabilities") or []
+    if vulns:
+        order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "MODERATE": 2, "LOW": 3}
+        worst = min((str(v.get("severity") or "LOW").upper() for v in vulns), key=lambda s: order.get(s, 9))
+        worst = "MEDIUM" if worst == "MODERATE" else (worst if worst in cat.SEV_ORDER else "MEDIUM")
+        pkgs = {(v.get("package"), v.get("version")) for v in vulns}
+        out.append({"rule_id": "OUTDATED-DEPENDENCY", "severity": worst, "confidence": "evident",
+                    "findings": [], "packages": len(pkgs), "severities": [worst]})
+    out.sort(key=lambda g: (cat.SEV_ORDER.get(g["severity"], 9), g["confidence"] != "evident"))
+    return out
+
+
+def render_owner(document: dict, lang: str = "vi") -> str:
+    """Report A: for the app owner. Plain language, no code, 2-4 pages."""
+    t = OWNER_STRINGS.get(lang, OWNER_STRINGS["vi"])
+    cn = cat.CONFIDENCE_NAMES.get(lang, cat.CONFIDENCE_NAMES["vi"])
+    ch = cat.CONFIDENCE_HELP.get(lang, cat.CONFIDENCE_HELP["vi"])
+    en = cat.EFFORT_NAMES.get(lang, cat.EFFORT_NAMES["vi"])
+    ev = document.get("evidence") or {}
+    scope = ev.get("scope") or {}
+    groups = owner_groups(ev, lang)
+    out: list[str] = []
+    w = out.append
+
+    w(f"# {t['title']}")
+    w("")
+    w(f"- **{t['app']}:** {Path(str(document.get('root', '') or '.')).name}")
+    w(f"- **{t['date']}:** {str(document.get('generated_at', ''))[:10]}")
+    if scope.get("commit"):
+        w(f"- **{t['version']}:** `{scope['commit'][:12]}`")
+    w("")
+
+    sevs = Counter()
+    for g in groups:
+        sevs[g["severity"]] += max(len(g["findings"]), 1) if g["rule_id"] != "OUTDATED-DEPENDENCY" else 1
+    w(f"## {t['verdict']}")
+    w("")
+    if sevs.get("CRITICAL") or sevs.get("HIGH"):
+        w(t["v_block"])
+    elif sevs.get("MEDIUM"):
+        w(t["v_medium"])
+    else:
+        w(t["v_clear"])
+    if any(g["confidence"] == "config" for g in groups):
+        w("")
+        w(t["v_config"])
+    w("")
+    w(f"| {t['level']} | {t['count']} |")
+    w("|---|---:|")
+    for s in ("CRITICAL", "HIGH", "MEDIUM", "LOW"):
+        w(f"| {cat.SEV_ICON[s]} {t['sev_names'][s]} | {sevs.get(s, 0)} |")
+    w("")
+
+    if groups:
+        w(f"**{t['first']}:**")
+        w("")
+        for i, g in enumerate(groups[:3], 1):
+            w(f"{i}. {cat.plain(g['rule_id'], lang)['name']}: {cat.plain(g['rule_id'], lang)['fix'].split('. ')[0].rstrip('.')}.")
+        w("")
+
+    for s in ("CRITICAL", "HIGH", "MEDIUM", "LOW"):
+        items = [g for g in groups if g["severity"] == s]
+        if not items:
+            continue
+        w(f"## {cat.SEV_ICON[s]} {t['sev_names'][s]}")
+        w("")
+        for g in items:
+            p = cat.plain(g["rule_id"], lang)
+            if g["rule_id"] == "OUTDATED-DEPENDENCY":
+                where = t["deps_n"].format(n=g["packages"])
+            else:
+                n = len(g["findings"])
+                where = t["place1"] if n == 1 else t["places"].format(n=n)
+            label = p["name"] + (f" ({cn[g['confidence']].lower()})" if g["confidence"] != "evident" else "")
+            w(f"### {label} ({where})")
+            w("")
+            w(f"- **{t['conf']}:** {cn[g['confidence']]}")
+            w(f"- **{t['effort']}:** {en[cat.EFFORT.get(g['rule_id'], 'M')]}")
+            if len(g["severities"]) > 1:
+                reasons = "; ".join(f"{t['sev_names'][sv]}: {cat.severity_basis({'rule_id': g['rule_id'], 'severity': sv}, lang)}"
+                                    for sv in g["severities"])
+                w(f"- **{t['mixed']}:** {reasons}.")
+            w("")
+            w(f"**{t['conseq']}:** {p['consequence']}")
+            w("")
+            w(f"**{t['fix']}:** {p['fix']}")
+            if g["findings"]:
+                w("")
+                w(f"_{t['ids']}: " + ", ".join(f"`{finding_id(f)}`" for f in g["findings"][:8])
+                  + (f" (+{len(g['findings']) - 8})" if len(g["findings"]) > 8 else "") + "_")
+            w("")
+
+    recs = [f for f in ev.get("suspect_findings") or [] if cat.confidence_of(f) == "recommendation"]
+    if recs:
+        w(f"## {t['recs']}")
+        w("")
+        seen = set()
+        for f in recs:
+            p = cat.plain(f["rule_id"], lang)
+            if f["rule_id"] in seen:
+                continue
+            seen.add(f["rule_id"])
+            w(f"- **{p['name']}.** {p['fix']}")
+        w("")
+
+    w(f"## {t['scope']}")
+    w("")
+    w(f"- {cat.POSITIONING.get(lang, cat.POSITIONING['vi'])}")
+    w(f"- {t['scope_checked']}")
+    not_checked = [ASVS_VI.get(code, name) if lang == "vi" else name
+                   for code, name, status, _ in ASVS_CHAPTERS if status == "none"]
+    w(f"- {t['scope_not'].format(chapters=', '.join(not_checked))}")
+    w(f"- {t['retest']}")
+    w("")
+    w(f"**{t['conf_legend']}:**")
+    w("")
+    for c in cat.CONFIDENCE_LEVELS:
+        w(f"- **{cn[c]}:** {ch[c]}")
+    w("")
+    return "\n".join(out)

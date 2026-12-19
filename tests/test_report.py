@@ -102,5 +102,58 @@ class AuditorSectionsTest(unittest.TestCase):
         d["previous_scan"] = {"generated_at": "earlier", "certain_findings": [F, fixed]}
         md = report.render_markdown(d, "en")
         self.assertRegex(md, r"IDOR.*\| Fixed \|")
-        self.assertRegex(md, r"SUPABASE-RLS.*\| Still present \|")
+        self.assertRegex(md, r"SUPABASE-RLS.*\| Not fixed \|")
         self.assertRegex(md, r"ROUTE-MISSING-AUTH.*\| New \|")
+
+
+class AudienceTest(unittest.TestCase):
+    NO_RLS = vibe.finding("SUPABASE-RLS", "CRITICAL", "supabase/migrations/1.sql", 2,
+                          "Table `public.notes` is created without `enable row level security` in any SQL file of the repo",
+                          "create table public.notes", "enable rls")
+    OPEN = vibe.finding("SUPABASE-RLS", "HIGH", "supabase/migrations/1.sql", 9,
+                        "`public.notes` belongs to individual users (column `user_id`), but a policy that only checks `true`",
+                        "using (true)", "scope the policy")
+
+    def test_confidence_levels(self):
+        from thanhtra.core import report_catalog as cat
+        self.assertEqual(cat.confidence_of(self.NO_RLS), "config")
+        self.assertEqual(cat.confidence_of(self.OPEN), "evident")
+        hist = vibe.finding("HARDCODED-SECRET", "HIGH", "a.ts", 1, "AWS key (aws, git history only (commit x, d))",
+                            "", "", source="gitleaks")
+        self.assertEqual(cat.confidence_of(hist), "owner")
+
+    def test_owner_report_plain_and_blocking(self):
+        md = report.render_owner(doc([self.NO_RLS, self.OPEN], {}), "vi")
+        self.assertIn("Chưa nên ra mắt", md)
+        self.assertIn("Tuỳ cấu hình", md)
+        self.assertIn("Thấy rõ trong code", md)
+        self.assertNotIn("```", md)  # no code for the owner
+        self.assertNotIn("ngày", md.split("## Phạm vi")[0].lower().replace("ngày kiểm", ""))  # no time promises
+
+    def test_dev_report_has_basis_effort_acceptance(self):
+        md = report.render_markdown(doc([self.NO_RLS, self.OPEN], {}), "en")
+        self.assertIn("Why this severity:** CRITICAL", md)
+        self.assertIn("Why this severity:** HIGH", md)
+        self.assertIn("Effort to fix:** Medium", md)
+        self.assertIn("Acceptance criteria", md)
+        self.assertIn("Depends on configuration", md)
+
+    def test_retest_partial_and_unknown(self):
+        before_open = self.OPEN
+        after_open = vibe.finding("SUPABASE-RLS", "HIGH", "supabase/migrations/1.sql", 9,
+                                  "`public.notes` lets every logged-in user read all rows", "", "")
+        idor = vibe.finding("IDOR", "HIGH", "src/app/api/a/[id]/route.ts", 5, "owner not checked", "", "")
+        d = doc([after_open], {})
+        d["evidence"]["rule_selection"] = [{"rule_id": "IDOR", "run": False, "reason": "no Next.js"}]
+        d["previous_scan"] = {"generated_at": "earlier", "certain_findings": [before_open, idor, self.NO_RLS]}
+        states = [s for s, _, _ in report.classify_retest(d, [after_open])]
+        self.assertEqual(sorted(states), ["fixed", "partial", "unknown"])
+        md = report.render_retest(d, "vi")
+        self.assertIn("Sửa một phần", md)
+        self.assertIn("Chưa đủ thông tin", md)
+
+    def test_inert_autorun_is_recommendation(self):
+        from thanhtra.core import report_catalog as cat
+        self.assertTrue(cat.is_inert_script("console.log('Run pnpm dev');\n"))
+        self.assertFalse(cat.is_inert_script("await fetch('https://example.invalid')\n"))
+        self.assertFalse(cat.is_inert_script("require('child_process').exec('id')\n"))
