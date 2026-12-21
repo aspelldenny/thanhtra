@@ -665,7 +665,7 @@ const token = randomBytes(32).toString("hex");   // 256-bit CSPRNG
 
 ---
 
-## Vibe-app profile: rules 25–28 (v1.5, unreleased)
+## Vibe-app profile: rules 25–28 (since v1.5)
 
 These rules target apps built fast with AI tools (Lovable, Bolt, v0, Cursor) on Next.js, Vite, Expo and Supabase. Unlike rules 1–24, each one has a **deterministic checker** in `thanhtra/core/vibe_rules.py`, so the CLI reports them without an LLM. They run only when the detected stack needs them (`stack.detected` → `rule_selection` in the pre-scan JSON).
 

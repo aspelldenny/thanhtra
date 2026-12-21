@@ -25,7 +25,7 @@ Thanh Tra là scanner bảo mật CLI-first kiêm skill agent đa nền tảng, 
 Trước hết, tải repo về (luôn pin theo **tag release**, đừng theo branch đang chạy — lý do ở dưới):
 
 ```bash
-git clone --branch v1.4.1 --depth 1 https://github.com/aspelldenny/thanhtra ~/thanhtra
+git clone --branch v1.5.0 --depth 1 https://github.com/aspelldenny/thanhtra ~/thanhtra
 ```
 
 Rồi chọn **một trong hai cách dùng**:
@@ -50,7 +50,7 @@ Giờ mở agent trong bất kỳ project nào và kích hoạt:
 Muốn nó nằm trên `PATH`? Cài CLI từ tag đã pin bằng [pipx](https://pipx.pypa.io/) (vẫn zero-dependency, vẫn từ git tag đọc được — không phải PyPI):
 
 ```bash
-pipx install "git+https://github.com/aspelldenny/thanhtra@v1.4.1"
+pipx install "git+https://github.com/aspelldenny/thanhtra@v1.5.0"
 thanhtra scan /path/to/repo --json --no-audit
 ```
 
@@ -115,7 +115,7 @@ Yêu cầu: **Python 3.10+** (chỉ standard library — CLI và installer zero 
 Thanh Tra tự động detect mọi platform hỗ trợ có sẵn trên máy và cấu hình skill. Chạy:
 
 ```bash
-git clone --branch v1.4.1 --depth 1 https://github.com/aspelldenny/thanhtra ~/thanhtra   # pin theo tag release (xem SECURITY.md)
+git clone --branch v1.5.0 --depth 1 https://github.com/aspelldenny/thanhtra ~/thanhtra   # pin theo tag release (xem SECURITY.md)
 cd ~/thanhtra
 ./scripts/install.sh         # auto-detect, cài cho platform có sẵn
 ./scripts/install.sh --all   # ép cài cho cả 3 platform bất kể detection
@@ -132,8 +132,8 @@ Installer symlink folder skill cho Claude Code / Antigravity, và đăng ký **p
 
 ```bash
 cd ~/thanhtra && git fetch --tags
-git diff v1.4.0..v1.4.1 -- skills/ SECURITY.md   # review những gì sẽ chạy trong agent của bạn
-git checkout v1.4.1
+git diff v1.4.1..v1.5.0 -- skills/ SECURITY.md   # review những gì sẽ chạy trong agent của bạn
+git checkout v1.5.0
 ```
 
 (Symlink tự load phiên bản mới; khởi động lại CLI/IDE nếu cần.)
@@ -287,7 +287,7 @@ Repo này tự áp chuẩn đó lên chính mình — xem [SECURITY.md](SECURITY
 | 27 | `ROUTE-MISSING-AUTH` | NGHIÊM TRỌNG | vibe-app (Next.js) |
 | 28 | `AGENT-CONFIG-BACKDOOR` | NGHIÊM TRỌNG | mọi repo |
 
-Danh sách hiện tại có 28 quy tắc và sẽ tiếp tục mở rộng. Rule 25–28 là **hồ sơ vibe-app** (v1.5, chưa phát hành): chỉ chạy khi stack dò được cần đến, bằng chứng xác định nằm ở tầng **Chắc chắn**, còn chỗ khớp từ khóa nằm ở phụ lục **Đáng nghi**. Secret còn được quét thêm bằng [gitleaks](https://github.com/gitleaks/gitleaks), thư viện bằng [osv-scanner](https://github.com/google/osv-scanner) nếu máy đã cài. Báo cáo mẫu: [examples/reports/demo-vibe-app.vi.md](examples/reports/demo-vibe-app.vi.md).
+Danh sách hiện tại có 28 quy tắc và sẽ tiếp tục mở rộng. Rule 25–28 là **hồ sơ vibe-app** (từ v1.5): chỉ chạy khi stack dò được cần đến, bằng chứng xác định nằm ở tầng **Chắc chắn**, còn chỗ khớp từ khóa nằm ở phụ lục **Đáng nghi**. Secret còn được quét thêm bằng [gitleaks](https://github.com/gitleaks/gitleaks), thư viện bằng [osv-scanner](https://github.com/google/osv-scanner) nếu máy đã cài. Báo cáo mẫu: [examples/reports/demo-vibe-app.vi.md](examples/reports/demo-vibe-app.vi.md).
 
 ## Tài liệu
 
@@ -315,8 +315,8 @@ Danh sách hiện tại có 28 quy tắc và sẽ tiếp tục mở rộng. Rule
 - v1.1 — SAST backend ngoài: `--semgrep` chạy semgrep khi đã cài (best-effort, `p/default`, metrics off), `--sast-sarif` nhận SARIF từ engine bất kỳ; `sast_findings` chuẩn hóa đổ vào cùng tầng LLM triage như hotspot ✅
 - v1.2 — Tầng phòng thủ trust: detector `agent_trust_signals` deterministic (Unicode ẩn / config auto-exec / cụm injection — quét repo *trước khi* trust folder), guardrail chống prompt-injection trong skill + triage, SECURITY.md threat model, CI trust gate với baseline marker đã review ✅
 - v1.3 — Gắn nhãn agentic-security (`agent_trust_signals` map sang OWASP Agentic 2026 ASI codes) + mở rộng corpus lên 24 rule: EXCEPTION-MISHANDLING (OWASP 2025 A10 fail-open) và INSECURE-RANDOMNESS (PRNG không mật mã cho token/OTP) ✅
-- v1.4 (hiện tại) — Hỗ trợ OpenAI Codex CLI thật: `skills/codex/` giờ là Codex plugin marketplace (v0.139+), `install.sh` đăng ký qua `codex plugin marketplace add` / `codex plugin add`, skill được model tự gọi (kiểu symlink `~/.agents/skills` + `$thanhtra`/`/skills` cũ chưa từng chạy trên Codex hiện tại). Thêm: unit-test stdlib + guard `validate-version.sh`, `pyproject.toml` để `pipx install` từ tag pin, harness chấm corpus ngoài (`scripts/validate-integration.sh`, Bandit) ✅
-- v1.5 (đang làm, chưa phát hành) — Hồ sơ vibe-app: dò stack để chọn luật; hai tầng Chắc chắn / Đáng nghi (mục tiêu dưới 30 lỗi Chắc chắn mỗi repo); rule 25–28 (CLIENT-EXPOSED-SECRET, SUPABASE-RLS, ROUTE-MISSING-AUTH, AGENT-CONFIG-BACKDOOR) có checker tất định; checker IDOR cho Next.js/Supabase; gộp gitleaks + osv-scanner; `scan --report md` với ba bản (`--audience owner` cho chủ app, lời thường; `dev` bản kỹ thuật có độ chắc chắn, cơ sở xếp mức, công sức, tiêu chí nghiệm thu; `retest` đã sửa / sửa một phần / chưa sửa / chưa đủ thông tin / mới); `thanhtra report render|verify --strict`: bản A và B sinh từ một file JSON chuẩn (`thanhtra-findings/v1`), và một lượt kiểm bằng code thường (không LLM) rằng mã lỗi, số đếm, ánh xạ nhóm, tiêu chí nghiệm thu khớp dữ liệu và không lọt ghi chú nội bộ hay secret
+- v1.4 — Hỗ trợ OpenAI Codex CLI thật: `skills/codex/` giờ là Codex plugin marketplace (v0.139+), `install.sh` đăng ký qua `codex plugin marketplace add` / `codex plugin add`, skill được model tự gọi (kiểu symlink `~/.agents/skills` + `$thanhtra`/`/skills` cũ chưa từng chạy trên Codex hiện tại). Thêm: unit-test stdlib + guard `validate-version.sh`, `pyproject.toml` để `pipx install` từ tag pin, harness chấm corpus ngoài (`scripts/validate-integration.sh`, Bandit) ✅
+- v1.5 (hiện tại) — Hồ sơ vibe-app: dò stack để chọn luật; hai tầng Chắc chắn / Đáng nghi (mục tiêu dưới 30 lỗi Chắc chắn mỗi repo); rule 25–28 (CLIENT-EXPOSED-SECRET, SUPABASE-RLS, ROUTE-MISSING-AUTH, AGENT-CONFIG-BACKDOOR) có checker tất định; checker IDOR cho Next.js/Supabase; gộp gitleaks + osv-scanner; `scan --report md` với ba bản (`--audience owner` cho chủ app, lời thường; `dev` bản kỹ thuật có độ chắc chắn, cơ sở xếp mức, công sức, tiêu chí nghiệm thu; `retest` đã sửa / sửa một phần / chưa sửa / chưa đủ thông tin / mới); `thanhtra report render|verify --strict`: bản A và B sinh từ một file JSON chuẩn (`thanhtra-findings/v1`), và một lượt kiểm bằng code thường (không LLM) rằng mã lỗi, số đếm, ánh xạ nhóm, tiêu chí nghiệm thu khớp dữ liệu và không lọt ghi chú nội bộ hay secret; quét đường dẫn không tồn tại báo lỗi (mã thoát 2) thay vì báo sạch ✅
 
 ## Miễn trừ trách nhiệm
 

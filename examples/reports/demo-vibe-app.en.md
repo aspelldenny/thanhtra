@@ -3,8 +3,8 @@
 ## Scope
 
 - **Scanned folder:** `demo-vibe-app`
-- **Commit:** `2f702dedfd2d` (Branch `main`)
-- **Generated:** 2026-12-19T08:02:59.146364+00:00
+- **Commit:** `507e0fef8114` (Branch `main`)
+- **Generated:** 2026-12-21T07:47:54.763871+00:00
 - **Files read:** 10
 - **Detected stack:** agent-config, nextjs, supabase
 - **Rules run:** CLIENT-EXPOSED-SECRET, SUPABASE-RLS, ROUTE-MISSING-AUTH, IDOR, AGENT-CONFIG-BACKDOOR, HARDCODED-SECRET
@@ -12,7 +12,7 @@
 
 ## Method
 
-Thanh Tra 1.4.1. Certain-tier evidence comes from deterministic checkers (reads code and SQL; does not run the app or send source code anywhere; osv-scanner sends only package names and versions to osv.dev). Borrowed tools: gitleaks 8.30.1, osv-scanner 2.8.0, semgrep not installed. The Suspect tier is keyword matches, for reference only.
+Thanh Tra 1.5.0. Certain-tier evidence comes from deterministic checkers (reads code and SQL; does not run the app or send source code anywhere; osv-scanner sends only package names and versions to osv.dev). Borrowed tools: gitleaks 8.30.1, osv-scanner 2.8.0, semgrep not installed. The Suspect tier is keyword matches, for reference only.
 
 - **Reviewed by (person / model):** Claude Opus 5.5 (claude-opus-5-5) — read every Certain finding against the code
 - **Positioning:** AI-assisted static security review: deterministic scanner plus an AI reading the code against Thanh Tra's rules. No human security expert reads the code, nothing is attacked on the running app, and this is not a guarantee that the app is secure.
