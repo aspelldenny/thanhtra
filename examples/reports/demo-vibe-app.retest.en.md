@@ -1,8 +1,8 @@
 # Re-test report after fixes
 
 - **Scanned folder:** `demo-vibe-app`
-- **Compared with scan of:** 2026-12-19T08:23:13.170122+00:00 (`5f10b0905206`)
-- **Generated:** 2026-12-19T08:23:33.971611+00:00 (`bb0c8ca031da`)
+- **Compared with scan of:** 2026-12-21T07:47:53.189677+00:00 (`507e0fef8114`)
+- **Generated:** 2026-12-21T07:47:55.486474+00:00 (`b55a5ba80713`)
 
 ## Summary
 

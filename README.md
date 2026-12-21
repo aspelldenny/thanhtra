@@ -25,7 +25,7 @@ Thanh Tra is a CLI-first security scanner and multi-platform agent skill that pe
 First, download the repo (always pin a **release tag**, never a moving branch — see why below):
 
 ```bash
-git clone --branch v1.4.1 --depth 1 https://github.com/aspelldenny/thanhtra ~/thanhtra
+git clone --branch v1.5.0 --depth 1 https://github.com/aspelldenny/thanhtra ~/thanhtra
 ```
 
 Then pick **one of two ways to use it**:
@@ -50,7 +50,7 @@ Now open your agent inside any project and trigger it:
 Prefer it on your `PATH`? Install the CLI from the pinned tag with [pipx](https://pipx.pypa.io/) (still zero-dependency, still from an auditable git tag — not PyPI):
 
 ```bash
-pipx install "git+https://github.com/aspelldenny/thanhtra@v1.4.1"
+pipx install "git+https://github.com/aspelldenny/thanhtra@v1.5.0"
 thanhtra scan /path/to/repo --json --no-audit
 ```
 
@@ -115,7 +115,7 @@ Requirements: **Python 3.10+** (standard library only — the CLI and installer 
 Thanh Tra auto-detects every supported platform you have installed and wires up the skill. Run:
 
 ```bash
-git clone --branch v1.4.1 --depth 1 https://github.com/aspelldenny/thanhtra ~/thanhtra   # pin a release tag (see SECURITY.md)
+git clone --branch v1.5.0 --depth 1 https://github.com/aspelldenny/thanhtra ~/thanhtra   # pin a release tag (see SECURITY.md)
 cd ~/thanhtra
 ./scripts/install.sh         # auto-detect, install for what's present
 ./scripts/install.sh --all   # force install for all 3 platforms regardless
@@ -132,8 +132,8 @@ The installer symlinks the skill folder for Claude Code / Antigravity, and regis
 
 ```bash
 cd ~/thanhtra && git fetch --tags
-git diff v1.4.0..v1.4.1 -- skills/ SECURITY.md   # review what will run in your agent
-git checkout v1.4.1
+git diff v1.4.1..v1.5.0 -- skills/ SECURITY.md   # review what will run in your agent
+git checkout v1.5.0
 ```
 
 (Symlinks pick up the new version automatically; restart the CLI / IDE if needed.)
@@ -287,7 +287,7 @@ This repo holds itself to the same standard — see [SECURITY.md](SECURITY.md) f
 | 27 | `ROUTE-MISSING-AUTH` | CRITICAL | vibe-app (Next.js) |
 | 28 | `AGENT-CONFIG-BACKDOOR` | CRITICAL | any repo |
 
-The list currently contains 28 rules and will continue to expand. Rules 25–28 form the **vibe-app profile** (v1.5, unreleased): they run only when the detected stack needs them, report deterministic evidence in a **Certain** tier, and push keyword hits to a **Suspect** appendix. Secrets also go through [gitleaks](https://github.com/gitleaks/gitleaks) and dependencies through [osv-scanner](https://github.com/google/osv-scanner) when those are installed. Sample report: [examples/reports/demo-vibe-app.en.md](examples/reports/demo-vibe-app.en.md).
+The list currently contains 28 rules and will continue to expand. Rules 25–28 form the **vibe-app profile** (since v1.5): they run only when the detected stack needs them, report deterministic evidence in a **Certain** tier, and push keyword hits to a **Suspect** appendix. Secrets also go through [gitleaks](https://github.com/gitleaks/gitleaks) and dependencies through [osv-scanner](https://github.com/google/osv-scanner) when those are installed. Sample report: [examples/reports/demo-vibe-app.en.md](examples/reports/demo-vibe-app.en.md).
 
 ## Documentation
 
@@ -315,8 +315,8 @@ The list currently contains 28 rules and will continue to expand. Rules 25–28 
 - v1.1 — External SAST backend: `--semgrep` runs semgrep when installed (best-effort, `p/default`, metrics off), `--sast-sarif` ingests any engine's SARIF; normalized `sast_findings` feed the same LLM triage as hotspots ✅
 - v1.2 — Trust defense layer: deterministic `agent_trust_signals` detector (hidden Unicode / auto-exec configs / injection markers — scan a repo *before* trusting the folder), anti-prompt-injection guardrails in skill + triage, SECURITY.md threat model, CI trust gate with reviewed marker baseline ✅
 - v1.3 — Agentic-security labelling (`agent_trust_signals` mapped to OWASP Agentic 2026 ASI codes) + corpus expansion to 24 rules: EXCEPTION-MISHANDLING (OWASP 2025 A10 fail-open) and INSECURE-RANDOMNESS (non-CSPRNG for tokens/OTP) ✅
-- v1.4 (current) — Real OpenAI Codex CLI support: `skills/codex/` is now a Codex plugin marketplace (v0.139+), `install.sh` registers it via `codex plugin marketplace add` / `codex plugin add` and the skill is model-invoked (the old `~/.agents/skills` symlink + `$thanhtra`/`/skills` invocation never worked on current Codex). Also: stdlib unit-test suite + `validate-version.sh` drift guard, `pyproject.toml` for `pipx install` from a pinned tag, and an external-corpus integration harness (`scripts/validate-integration.sh`, Bandit) ✅
-- v1.5 (in progress, unreleased) — Vibe-app profile: stack detection selects rules; Certain / Suspect tiers (Certain target: under 30 per repo); rules 25–28 (CLIENT-EXPOSED-SECRET, SUPABASE-RLS, ROUTE-MISSING-AUTH, AGENT-CONFIG-BACKDOOR) with deterministic checkers; IDOR checker for Next.js/Supabase; gitleaks + osv-scanner integration; `scan --report md` with three audiences (`--audience owner` plain-language report for the app owner, `dev` technical report with confidence / severity basis / effort / acceptance criteria, `retest` fixed / partly fixed / not fixed / not enough information / new); `thanhtra report render|verify --strict`: reports A and B rendered from one canonical JSON (`thanhtra-findings/v1`), plus a plain-code (no LLM) check that IDs, tallies, group mapping and acceptance criteria match the data and no internal note or secret leaks
+- v1.4 — Real OpenAI Codex CLI support: `skills/codex/` is now a Codex plugin marketplace (v0.139+), `install.sh` registers it via `codex plugin marketplace add` / `codex plugin add` and the skill is model-invoked (the old `~/.agents/skills` symlink + `$thanhtra`/`/skills` invocation never worked on current Codex). Also: stdlib unit-test suite + `validate-version.sh` drift guard, `pyproject.toml` for `pipx install` from a pinned tag, and an external-corpus integration harness (`scripts/validate-integration.sh`, Bandit) ✅
+- v1.5 (current) — Vibe-app profile: stack detection selects rules; Certain / Suspect tiers (Certain target: under 30 per repo); rules 25–28 (CLIENT-EXPOSED-SECRET, SUPABASE-RLS, ROUTE-MISSING-AUTH, AGENT-CONFIG-BACKDOOR) with deterministic checkers; IDOR checker for Next.js/Supabase; gitleaks + osv-scanner integration; `scan --report md` with three audiences (`--audience owner` plain-language report for the app owner, `dev` technical report with confidence / severity basis / effort / acceptance criteria, `retest` fixed / partly fixed / not fixed / not enough information / new); `thanhtra report render|verify --strict`: reports A and B rendered from one canonical JSON (`thanhtra-findings/v1`), plus a plain-code (no LLM) check that IDs, tallies, group mapping and acceptance criteria match the data and no internal note or secret leaks; a scan path that does not exist is an error (exit 2), not a clean result ✅
 
 ## Disclaimer
 

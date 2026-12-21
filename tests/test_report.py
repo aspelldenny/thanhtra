@@ -180,6 +180,42 @@ class FindingsDocFromScanTest(unittest.TestCase):
         self.assertEqual(fd.verify(doc, a, b, strict=True), [])
 
 
+class OwnerBudgetAndMissingRootTest(unittest.TestCase):
+    def test_owner_word_budget_in_strict(self):
+        from thanhtra.core import findings_doc as fd
+        doc = _doc()
+        doc["groups"][1]["consequence"] = "chữ " * 2000
+        a, b = fd.render_owner_doc(doc), fd.render_dev_doc(doc)
+        self.assertTrue(any("words" in p for p in fd.verify(doc, a, b, strict=True)))
+        self.assertFalse(any("words" in p for p in fd.verify(doc, a, b, strict=False)))
+
+    def test_owner_report_short_low_and_scope(self):
+        from thanhtra.core import findings_doc as fd
+        doc = _doc()
+        doc["groups"][1]["severity"] = "LOW"
+        for f in doc["findings"][1:]:
+            f["severity"] = "LOW"
+        doc["groups"][0]["confidence_note"] = "Phụ thuộc cài đặt. Câu thứ hai chỉ nằm ở bản B."
+        a, b = fd.render_owner_doc(doc), fd.render_dev_doc(doc)
+        self.assertIn("Phụ thuộc cài đặt.", a)
+        self.assertNotIn("Câu thứ hai", a)
+        self.assertIn("Câu thứ hai", b)
+        self.assertIn("2. **Evident issue**", a)
+        self.assertEqual(fd.verify(doc, a, b, strict=True), [])
+
+    def test_scan_missing_root_fails(self):
+        import contextlib, io
+        from thanhtra.cli import main
+        for argv in (["scan", "/no/such/folder/xyz", "--json", "--no-audit"],
+                     ["prescan", "--root", "/no/such/folder/xyz", "--no-audit"],
+                     ["scan", __file__, "--json", "--no-audit"]):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                rc = main(argv)
+            self.assertEqual(rc, 2, argv)
+            self.assertIn("nothing was scanned", err.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -30,6 +30,7 @@ from thanhtra.core import report_catalog as cat
 
 SCHEMA = "thanhtra-findings/v1"
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
+OWNER_WORD_BUDGET = 1800  # report A: 2-4 pages
 INTERNAL_MARKERS = ("Ghi chú nội bộ", "không gửi khách", "Internal note", "do not send to the client", "internal_notes")
 
 LABELS = {
@@ -57,6 +58,8 @@ LABELS = {
         "files": "File trong phạm vi: {a}; đã xử lý: {b}",
         "skipped": "Bỏ qua", "steps": "Các bước", "not_checked": "Chưa kiểm",
         "st": {"done": "xong", "partial": "chưa xong hết", "not_done": "chưa làm"},
+        "pending": "Bước chưa làm", "details_in_b": "Giải thích đầy đủ từng mục nằm ở bản B.",
+        "group_notes": "Ghi chú theo nhóm (lý do độ chắc chắn và mức nặng)",
         "retest": "Kiểm lại sau khi sửa: gửi bản đã sửa, Thanh Tra so với lần này (bản C).",
         "summary": "Bảng tổng", "rejected": "Đã loại khi duyệt (báo nhầm)", "reason": "Lý do loại",
         "details": "Chi tiết", "where": "Vị trí", "evidence": "Bằng chứng (đã che giá trị bí mật)",
@@ -88,6 +91,8 @@ LABELS = {
         "files": "Files in scope: {a}; processed: {b}",
         "skipped": "Skipped", "steps": "Steps", "not_checked": "Not checked",
         "st": {"done": "done", "partial": "not fully done", "not_done": "not done"},
+        "pending": "Steps not done", "details_in_b": "Full reasoning for every item is in report B.",
+        "group_notes": "Notes per issue (why this confidence and severity)",
         "retest": "Re-test after fixes: send the fixed version; Thanh Tra compares it with this one (report C).",
         "summary": "Summary", "rejected": "Rejected during review (false positives)", "reason": "Why rejected",
         "details": "Details", "where": "Location", "evidence": "Evidence (secret values masked)",
@@ -153,6 +158,20 @@ def build_from_scan(scan: dict, lang: str = "vi") -> dict:
     for f in ev.get("suspect_findings") or []:
         if cat.confidence_of(f) == "recommendation":
             add(f, "recommendation")
+    vulns = ev.get("dependency_vulnerabilities") or []
+    if vulns:
+        rank = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "MODERATE": 2, "LOW": 3}
+        worst = min((str(v.get("severity") or "LOW").upper() for v in vulns), key=lambda x: rank.get(x, 9))
+        worst = "MEDIUM" if worst == "MODERATE" else (worst if worst in SEVERITIES else "MEDIUM")
+        pkgs = sorted({f"{v.get('package')} {v.get('version')}" for v in vulns})
+        add({"rule_id": "OUTDATED-DEPENDENCY", "severity": worst, "path": "dependencies", "line": "",
+             "title": f"{len(pkgs)} dependency package(s) with published vulnerabilities",
+             "evidence": ", ".join(pkgs[:8]) + (" …" if len(pkgs) > 8 else "")}, "evident")
+    # Same rule at two confidence levels gives two groups: keep the titles apart for the owner.
+    titles = [g["title"] for g in groups.values()]
+    for g in groups.values():
+        if titles.count(g["title"]) > 1:
+            g["title"] = f"{g['title']} ({cat.CONFIDENCE_NAMES[lang][g['confidence']].lower()})"
     tool_gaps = list(ev.get("audit_gaps") or []) + list(ev.get("tool_gaps") or [])
     steps = [{"name": "thanhtra scan (checker tất định)" if lang == "vi" else "thanhtra scan (deterministic checkers)",
               "status": "done", "note": ""},
@@ -219,6 +238,29 @@ def _scope(w, t: dict, doc: dict) -> None:
     w("")
 
 
+def _first_sentence(text: str) -> str:
+    """First sentence only (report A keeps one line; the full note lives in report B)."""
+    m = re.search(r"(?<=[.!?])\s+(?=[A-ZÀ-Ỹ«(`*])", text)
+    return text[:m.start()] if m else text
+
+
+def _scope_short(w, t: dict, doc: dict) -> None:
+    """Four lines for the owner: what was checked, how much, what was not done, what was not checked."""
+    sc = doc.get("scope") or {}
+    w(f"## {t['scope']}")
+    w("")
+    w(f"- **{t['commit']}:** `{(sc.get('commit') or '—')[:12]}` · **{t['version']}:** {sc.get('thanhtra_version') or '—'}")
+    skipped = sum(int(x.get("count") or 0) for x in sc.get("files_skipped") or [])
+    files = t["files"].format(a=sc.get("files_in_scope", "—"), b=sc.get("files_processed", "—"))
+    w(f"- {files}" + (f"; {t['skipped'].lower()}: {skipped}" if skipped else ""))
+    pending = [st["name"] for st in sc.get("steps") or [] if st.get("status") != "done"]
+    if pending:
+        w(f"- **{t['pending']}:** " + "; ".join(pending))
+    if sc.get("not_checked"):
+        w(f"- **{t['not_checked']}:** " + "; ".join(sc["not_checked"]))
+    w("")
+
+
 def render_owner_doc(doc: dict) -> str:
     t = _labels(doc)
     lang = doc.get("lang", "vi")
@@ -256,9 +298,11 @@ def render_owner_doc(doc: dict) -> str:
         w("")
     w(f"**{t['legend']}:**")
     w("")
+    used = {g["confidence"] for g in doc.get("groups") or []}
     for c in cat.CONFIDENCE_LEVELS:
-        w(f"- **{cn[c]}:** {ch[c]}")
-    w(f"- {t['effort_note']}")
+        if c in used:
+            w(f"- **{cn[c]}:** {ch[c]}")
+    w(f"- {t['effort_note']} {t['details_in_b']}")
     w("")
     n = 0
     for s in SEVERITIES:
@@ -269,6 +313,15 @@ def render_owner_doc(doc: dict) -> str:
         w("")
         w(f"## {SEV_ICON[s]} {t['sev_names'][s]}")
         w("")
+        if s == "LOW":
+            # Low issues: one line each.
+            for g in items:
+                n += 1
+                ids = ", ".join(f["id"] for f in findings_of(doc, g["id"]))
+                conf = "" if g["confidence"] == "evident" else f" *({cn[g['confidence']]})*"
+                w(f"{n}. **{g['title']}**{conf}: {g['fix']} *{t['ids']}: {ids}*")
+            w("")
+            continue
         for g in items:
             n += 1
             ids = ", ".join(f["id"] for f in findings_of(doc, g["id"]))
@@ -280,10 +333,7 @@ def render_owner_doc(doc: dict) -> str:
             w(f"**{t['fix']}:** {g['fix']}")
             if g.get("confidence_note"):
                 w("")
-                w(f"*{t['why_conf']}:* {g['confidence_note']}")
-            if g.get("severity_note"):
-                w("")
-                w(f"*{t['why_sev']}:* {g['severity_note']}")
+                w(f"*{t['why_conf']}:* {_first_sentence(g['confidence_note'])}")
             w("")
     recs = [g for g in doc.get("groups") or [] if g.get("confidence") == "recommendation"]
     if recs:
@@ -297,7 +347,7 @@ def render_owner_doc(doc: dict) -> str:
         w("")
     w("---")
     w("")
-    _scope(w, t, doc)
+    _scope_short(w, t, doc)
     return "\n".join(out)
 
 
@@ -336,6 +386,17 @@ def render_dev_doc(doc: dict) -> str:
         w("|---|---|---|---|")
         for r in doc["rejected"]:
             w(f"| {r['id']} | `{r['rule']}` | `{r['location']}` | {r['reason']} |")
+        w("")
+    noted = [g for g in doc.get("groups") or [] if g.get("confidence_note") or g.get("severity_note")]
+    if noted:
+        w(f"## {t['group_notes']}")
+        w("")
+        for g in noted:
+            w(f"- **{g['title']}**")
+            if g.get("confidence_note"):
+                w(f"  - {t['why_conf']}: {g['confidence_note']}")
+            if g.get("severity_note"):
+                w(f"  - {t['why_sev']}: {g['severity_note']}")
         w("")
     w(f"## {t['details']}")
     w("")
@@ -475,6 +536,10 @@ def verify(doc: dict, report_a: str, report_b: str, strict: bool = True) -> list
     for key in ("commit", "thanhtra_version", "steps"):
         if not sc.get(key):
             problems.append(f"scope has no {key}")
+    words_a = len(report_a.split())
+    if strict and words_a > OWNER_WORD_BUDGET:
+        problems.append(f"report A has {words_a} words; the owner report should stay under {OWNER_WORD_BUDGET} "
+                        "(about 4 pages): shorten consequences and fixes in the data, details belong in report B")
     if "```" in report_a:
         problems.append("report A contains a code block (owner report must not paste code)")
     return problems

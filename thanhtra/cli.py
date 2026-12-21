@@ -56,7 +56,19 @@ def build_scan_document(args: argparse.Namespace, evidence: dict) -> dict:
     }
 
 
+def _missing_root(root: str, prog: str = "thanhtra") -> bool:
+    """A typo in the path must not look like a clean scan (CI would pass on nothing)."""
+    path = Path(root)
+    if path.is_dir():
+        return False
+    what = "is not a folder" if path.exists() else "does not exist"
+    print(f"{prog}: error: scan root {root!r} {what}; nothing was scanned", file=sys.stderr)
+    return True
+
+
 def scan(args: argparse.Namespace) -> int:
+    if _missing_root(args.root):
+        return 2
     sarif = getattr(args, "sarif", False)
     evidence = build_evidence(
         Path(args.root),
@@ -104,13 +116,18 @@ def scan(args: argparse.Namespace) -> int:
             document["findings_doc"] = json.loads(Path(args.findings).read_text(encoding="utf-8"))
         if getattr(args, "retest_review", None):
             document["retest_review"] = json.loads(Path(args.retest_review).read_text(encoding="utf-8"))
-        from thanhtra.core.report import render_markdown, render_owner, render_retest
+        from thanhtra.core.report import render_markdown, render_retest
         audience = getattr(args, "audience", None) or "dev"
         if audience == "retest" and not document.get("previous_scan"):
             print("thanhtra: --audience retest needs --retest-of PREVIOUS.json", file=sys.stderr)
             return 2
-        renderer = {"owner": render_owner, "dev": render_markdown, "retest": render_retest}[audience]
-        output = renderer(document, lang=args.lang).rstrip("\n")
+        if audience == "owner":
+            # Report A goes through the canonical findings document, the same path as `report render`.
+            from thanhtra.core import findings_doc as fd
+            output = fd.render_owner_doc(fd.build_from_scan(document, lang=args.lang)).rstrip("\n")
+        else:
+            renderer = {"dev": render_markdown, "retest": render_retest}[audience]
+            output = renderer(document, lang=args.lang).rstrip("\n")
     else:
         payload = to_sarif(document) if sarif else document
         output = json.dumps(payload, ensure_ascii=False, indent=None if args.compact else 2)
@@ -131,6 +148,8 @@ def triage_cmd(args: argparse.Namespace) -> int:
         evidence = json.loads(sys.stdin.read())
     else:
         # No evidence supplied: run a pre-scan on --root first.
+        if _missing_root(args.root):
+            return 2
         evidence = build_evidence(Path(args.root), no_audit=args.no_audit)
     # A scan document wraps evidence under "evidence"; accept either shape.
     if "hotspots_by_rule" not in evidence and isinstance(evidence.get("evidence"), dict):
@@ -179,6 +198,8 @@ def report_cmd(args: argparse.Namespace) -> int:
 
 
 def prescan(args: argparse.Namespace) -> int:
+    if _missing_root(args.root):
+        return 2
     root = Path(args.root).resolve()
     evidence = build_evidence(
         root,

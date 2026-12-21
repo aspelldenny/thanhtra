@@ -3,8 +3,8 @@
 ## Phạm vi
 
 - **Thư mục quét:** `demo-vibe-app`
-- **Commit:** `2f702dedfd2d` (Nhánh `main`)
-- **Thời điểm:** 2026-12-19T08:02:58.054645+00:00
+- **Commit:** `507e0fef8114` (Nhánh `main`)
+- **Thời điểm:** 2026-12-21T07:47:53.587151+00:00
 - **Số file đã đọc:** 10
 - **Stack phát hiện được:** agent-config, nextjs, supabase
 - **Luật đã chạy:** CLIENT-EXPOSED-SECRET, SUPABASE-RLS, ROUTE-MISSING-AUTH, IDOR, AGENT-CONFIG-BACKDOOR, HARDCODED-SECRET
@@ -12,7 +12,7 @@
 
 ## Phương pháp
 
-Thanh Tra 1.4.1. Bằng chứng tầng Chắc chắn do checker tất định tạo ra (đọc mã và SQL, không chạy app, không gửi mã nguồn đi đâu; osv-scanner chỉ gửi tên và phiên bản gói tới osv.dev). Công cụ mượn: gitleaks 8.30.1, osv-scanner 2.8.0, semgrep không cài. Tầng Đáng nghi là chỗ khớp từ khoá, chỉ để tham khảo.
+Thanh Tra 1.5.0. Bằng chứng tầng Chắc chắn do checker tất định tạo ra (đọc mã và SQL, không chạy app, không gửi mã nguồn đi đâu; osv-scanner chỉ gửi tên và phiên bản gói tới osv.dev). Công cụ mượn: gitleaks 8.30.1, osv-scanner 2.8.0, semgrep không cài. Tầng Đáng nghi là chỗ khớp từ khoá, chỉ để tham khảo.
 
 - **Người/model đã đọc lại kết quả:** Claude Opus 5.5 (claude-opus-5-5) — read every Certain finding against the code
 - **Định vị:** Rà soát bảo mật tĩnh có AI hỗ trợ: máy quét tất định cộng AI đọc mã theo bộ luật Thanh Tra. Không có chuyên gia người đọc code, không thử tấn công trên bản đang chạy, không phải cam kết rằng app an toàn tuyệt đối.

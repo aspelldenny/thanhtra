@@ -665,7 +665,7 @@ const token = randomBytes(32).toString("hex");   // CSPRNG 256-bit
 
 ---
 
-## Hồ sơ vibe-app: rule 25–28 (v1.5, chưa phát hành)
+## Hồ sơ vibe-app: rule 25–28 (từ v1.5)
 
 Bốn rule này nhắm vào app làm nhanh bằng công cụ AI (Lovable, Bolt, v0, Cursor) trên Next.js, Vite, Expo và Supabase. Khác rule 1–24, mỗi rule có **checker tất định** trong `thanhtra/core/vibe_rules.py`, nên CLI báo được mà không cần LLM. Rule chỉ chạy khi stack dò được cần đến nó (`stack.detected` → `rule_selection` trong JSON pre-scan).
 
